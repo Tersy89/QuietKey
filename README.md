@@ -8,7 +8,7 @@ You write the message in Enigma, and it becomes a small encrypted `.enigma` file
 
 - **Your keys, made on your phone.** Each phone makes its own keys, mixing the system's secure randomness with live camera and motion-sensor input. No account, no server, no phone number.
 - **Two families of cryptography at once.** Every key agreement is X25519 **plus** ML-KEM-768 (post-quantum), and every signature is Ed25519 **plus** ML-DSA-65. An attacker would have to break both families.
-- **A fresh key for every message.** Each message uses a one-time key whose private half is deleted once the message is opened, so old messages stay safe even if your phone is stolen later.
+- **A fresh key for every message.** Each message uses a one-time key whose private half is deleted once the message is opened, so a copy someone captured in transit can't be opened later, even with your phone (forward secrecy). Enigma's own history of messages you opened or sent is a different matter: it stays readable to whoever unlocks the phone. See [what forward secrecy covers](SECURITY.md#forward-secrecy-what-it-covers).
 - **Works over any channel.** Enigma doesn't send anything itself. The messenger or email only ever carries ciphertext.
 - **Send to one person or several.** Every recipient is signed into the message, so a message can't be re-addressed to someone else.
 - **Join in person or from a distance.** Together, people join by scanning a QR code or tapping phones (NFC); keys travel over a short-lived private Wi-Fi link with an extra layer of encryption and a six-digit check code. Apart, they swap two small files over Signal (or any app), protected by a passphrase they agreed by voice.

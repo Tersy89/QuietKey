@@ -1,3 +1,18 @@
+Documentation check for 1.1.0 - 27 November 2026
+
+A separate review reported a gap between code and documentation. The code was re-read against
+SECURITY.md and SYSTEM_DESIGN.md: key pool sizes (100/20/10), backup key 30 + 365 days, PIN attempts
+and panic PIN, Argon2id parameters, content/recipient/history limits, one-time key deletion on opening
+(KeyPools.consume), the per-group opened-message log and EJP1 file routing all matched. Corrected:
+the README overstated forward secrecy ("old messages stay safe even if your phone is stolen"), although
+Enigma keeps a readable vault history of the last 200 opened or sent items; a forward-secrecy scope
+table was added to SECURITY.md and the design, user guide and security overview; refill is "up to 10
+per message, at most 100 outstanding" (not "no fixed count"); identity exchange now says "in person or
+by passphrase-checked files"; the replay log applies to every message, not only backup-key ones.
+Documentation only: no code, build or test was changed or re-run. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 1.1.0 - 31 October 2026
 
 Owner request: joining from a distance over Signal was clunky and the five-minute request expired too

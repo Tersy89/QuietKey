@@ -20,7 +20,7 @@ An illustrated version with diagrams is [docs/security.html](https://htmlpreview
 
 | Key | Algorithms | Lifetime | Job | Size |
 |---|---|---|---|---|
-| **Identity** | Ed25519 + ML-DSA-65 signing, X25519 agreement | Until you start fresh | Proves who you are. Exchanged only in person. Fingerprint = SHA-256 of all three public keys. | 2,016 B public |
+| **Identity** | Ed25519 + ML-DSA-65 signing, X25519 agreement | Until you start fresh | Proves who you are. Exchanged only by joining: in person (QR or NFC with check codes) or by passphrase-checked files. Fingerprint = SHA-256 of all three public keys. | 2,016 B public |
 | **One-time keys** | X25519 + ML-KEM-768 | One message | Each message to you uses one; its private half is deleted after the message is opened. 100 held per contact. | 1,312 B each |
 | **Backup key** | X25519 + ML-KEM-768 | Replaced every 30 days, kept 365 more | Used only when a sender has run out of your one-time keys ("Reduced protection"). | 1,312 B |
 | **Owner reserve** | X25519 + ML-KEM-768 | Until a new member joins | 20 public one-time keys each member gives the owner, so later members can message you at full protection from the first message. | 20 x 1,312 B |
@@ -75,6 +75,21 @@ Consequences:
 - Breaking one algorithm family (X25519/Ed25519, or ML-KEM/ML-DSA) is not enough.
 - Each one-time key is used for one message and its private half is then deleted (forward secrecy). If a sender has run out of a recipient's one-time keys it uses that recipient's backup key, and both phones mark the message "Reduced protection". Backup keys are replaced every 30 days; an old private half is kept 365 days because a roster can hand out a member's backup key long after it was replaced.
 - The sender's signature covers the group, roster revision, sender, the full recipient list, key IDs and a content hash, and sits inside the encryption, so a recipient cannot re-wrap a signed message for someone else.
+
+### Forward secrecy: what it covers
+
+Forward secrecy here means: a message copy captured in transit cannot be opened later, even by someone who takes the phone and its unlock, because the key it needed is gone. It does not cover what Enigma itself keeps.
+
+| What | After the phone is stolen and unlocked | Why |
+|---|---|---|
+| A copy of a message you **opened**, captured in transit | Safe | Its one-time private key was deleted when you opened it (KeyPools.consume). |
+| A copy of a message you **sent**, captured in transit | Safe | The sender's ephemeral private keys are deleted at once; the recipients' one-time keys are on their phones. |
+| Enigma's own **history** of messages you opened or sent | Readable | Kept in the vault (last 200 items, up to 150 MiB) so you can reread them. Removing a group deletes its history; view-once messages are never kept. |
+| A message received but **not yet opened** | Readable | Its one-time private key still exists until the message is opened. |
+| A **Reduced protection** message (backup key) | Readable for up to 395 days | Backup private keys are replaced every 30 days but kept 365 more. |
+| **Future** messages | Readable, and the thief can pose as you | There is no ratchet or post-compromise recovery. Start fresh and rejoin to recover. |
+
+The same applies to the recipient's phone. To limit what a stolen phone reveals, use view once for sensitive items, remove groups you no longer need, and keep the passphrase and PIN private. Key pools refill as you message: each message carries up to 10 new one-time keys for each recipient, and at most 100 are outstanding per contact.
 
 A trusted owner authenticates member introductions but is not automatically a recipient of every message. A malicious owner can introduce deceptive names or devices; verify the known owner when first pairing and keep fingerprints visible.
 
@@ -158,11 +173,11 @@ History keeps 200 items and up to 150 MiB of encrypted packages, with opaque nam
 
 Expiry defaults to none; choices are five minutes, one hour, 24 hours, seven days and 30 days, clamped to the group's expiry. The signed timestamp is checked on opening, reopening and saving; timestamps more than five minutes ahead are rejected. Expiry uses device clocks, cannot recall saved plaintext, and can be bypassed by a modified recipient app. View once keeps no copy in Enigma, but cannot stop a second camera.
 
-A one-time key's private half is deleted only after the message is authenticated and decrypted, so replaying a one-time-key message fails because the key is gone. Backup-key messages use a replay log.
+A one-time key's private half is deleted only after the message is authenticated and decrypted, so replaying a one-time-key message fails because the key is gone. Every opened message ID is also recorded per group, so a replayed copy is refused even when it used the backup key.
 
 In-app viewing: images up to 25 MiB and text up to 1 MiB are restored into an in-memory buffer that is zeroed after decoding, and live only in the secure window while open. Nothing readable is written to storage. Image decoding uses Android's decoder on authenticated content from a verified member, so a malicious member could still target decoder bugs. **Save to device** needs the passphrase and writes a readable copy outside Enigma; cloud storage destinations can upload it, and Enigma cannot delete it afterwards.
 
-Opening from other apps: Enigma accepts ACTION_VIEW and ACTION_SEND for `.enigma` content and text, only `content://` URIs from other apps, and only after unlock; content goes through the same bounded copy and verification as a picked file.
+Opening from other apps: Enigma accepts ACTION_VIEW and ACTION_SEND for `.enigma` content and text, only `content://` URIs from other apps, and only after unlock; content goes through the same bounded copy and verification as a picked file. Files that start with `EJP1:` are joining files and go to the remote-joining flow instead.
 
 Visible message metadata includes the group ID and opaque key IDs; the carrier app knows who sent a file to whom, when and how large. There is no padding or transport-metadata protection.
 
@@ -176,7 +191,7 @@ Reset requires a fresh passphrase and the exact typed RESET, then calls Android'
 
 - The design and code are not independently audited. Enigma's own combinations (group secret in the key, signed one-time keys, owner reserve, multiple recipients) are not standard protocols.
 - The hybrid algorithms guard against one family failing. They do not protect against bugs in Enigma, Bouncy Castle or Android, or against a compromised phone. ML-KEM and ML-DSA are newer than X25519 and Ed25519.
-- Forward secrecy depends on deleting keys; flash storage and Java memory cannot guarantee erasure. Backup-key messages have weaker forward secrecy until that backup key is replaced.
+- Forward secrecy covers captured copies only, not Enigma's own readable history (see [Forward secrecy: what it covers](#forward-secrecy-what-it-covers)). It depends on deleting keys; flash storage and Java memory cannot guarantee erasure. Backup-key messages have weaker forward secrecy, for up to 395 days.
 - Stored history is exactly as safe as the vault unlock.
 - Someone who controls the phone at root level and also has the passphrase or a fingerprint can bypass the wrong-PIN count: root can use (not extract) the Keystore key to read pin.qkp and then try all 10,000 PINs, each costing one Argon2id run. The PIN protects a phone that is handed over or taken while running the normal Android system.
 - Backup and one-time keys carry an Ed25519 signature only. A group owner who could also forge Ed25519 could swap another member's keys in a roster; that needs an insider and a broken Ed25519, and reading messages would still need X25519 or ML-KEM to fail as well.
