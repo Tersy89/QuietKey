@@ -160,6 +160,8 @@ Every message carries the owner-signed roster and its revision in an encrypted c
 4. Inside the encryption: the signed inner header (group, roster revision, sender, message ID, every recipient and key ID, content hash, expiry, view-once flag, name and type), the Ed25519 + ML-DSA-65 signature, fresh signed one-time keys for each recipient (the refill), the sender's current backup key and the roster carrier.
 5. Ephemeral private keys are deleted at once. The sender's plaintext copy is stored in the vault history (not for view-once).
 
+**Forward secrecy (implemented scope).** Opening a one-time-key message deletes that key's private half (KeyPools.consume, after authentication and decryption), and sealing deletes the ephemeral keys, so a captured ENG5 copy cannot be reopened later from either phone. Not covered: the readable vault history (last 200 opened or sent items, up to 150 MiB; removing a group deletes its items; view once is never stored), received messages not yet opened, backup-key messages (backup private halves are kept 30 + 365 days), and future messages after an identity compromise (no ratchet). Refill: each message carries up to KeyPools.REFILL (10) new one-time public keys per recipient, with at most KeyPools.POOL (100) outstanding per contact; when the limit is reached the oldest outstanding keys are re-sent so keys lost with an undelivered message are replaced. SECURITY.md has the user-facing table.
+
 Because the signature covers the full recipient list and sits inside the encryption, a recipient cannot re-wrap a signed message for someone else and have it accepted as addressed to them (surreptitious forwarding). Every recipient sees the recipient list, like an email "To:" line.
 
 **Receiving.** Find the entry addressed to this device's key IDs, recompute the wrapping key and unwrap, decrypt, verify both signatures, check the device is in the signed recipient list and the group and roster revision match. Only then: delete the one-time private key, store the plaintext in the vault, verify and store the refill keys, and adopt a newer roster. A replay of a one-time-key message fails because the key is gone; backup-key messages use the replay log. Entries arrive in any order. A file that cannot be parsed shows one plain explanation (older format, other keys, damaged) and opens nothing.
@@ -192,7 +194,7 @@ Removal blocks local use of the identity and deletes the keys held for it (see G
 
 Limits that remain:
 - The design and code are not independently audited. Enigma's own combinations need particular test coverage.
-- Forward secrecy depends on deleting keys. Flash storage and Java memory cannot guarantee erasure. Backup-key messages have weaker forward secrecy until the backup key is replaced.
+- Forward secrecy covers captured copies, not the readable vault history (see Messages). It depends on deleting keys. Flash storage and Java memory cannot guarantee erasure. Backup-key messages have weaker forward secrecy until the backup key is replaced.
 - No post-compromise recovery: a thief who unlocks the phone can impersonate its owner until the owner is told and the member rejoins.
 - Stored history is exactly as safe as the vault unlock (passphrase or fingerprint, plus PIN).
 - The hybrid algorithms protect against one algorithm family failing. They do not protect against bugs in Enigma, Bouncy Castle or Android, or a compromised phone.
@@ -226,6 +228,7 @@ Planned work, not implemented: reserve replenishment; an explicit "Send group up
 
 ## Change log
 
+- 1.1.0 / 27 November 2026 (documentation): forward-secrecy scope written out (captured copies are protected; the readable vault history, unopened messages and backup-key messages are not); README claim corrected; refill limits stated; identity exchange, replay log and joining-file opening brought in line with 1.1.0 code. No code change.
 - 1.1.0 / 31 October 2026: remote joining by file (Signal or any app). Request and invitation carry an EJP1 HMAC tag keyed by PBKDF2 of a passphrase agreed by voice; remote requests last seven days (nearby stays five minutes); files are shared through the share sheet and open from other apps; the confirmation file is gone (first message confirms). New JoinPhrase class and Vault.joiningKey; QKJ4/QKG4 formats unchanged apart from the accepted lifetime.
 - 1.0.0 / 30 October 2026 (documentation): SYSTEM_DESIGN.md and SECURITY.md rewritten to describe only the 1.0.0 design; the 0.6.0 RSA, QKD3/file-v3 and QKJ1/QKG2/QKA1 sections were removed (they remain in git history).
 - 1.0.0 / 30 October 2026: first release version after phone testing of 0.7.0 (joining between two phones, JPEG sending, panic PIN, old-format file refused). PIN entry uses an in-app number pad; files that cannot be parsed (older format, other keys, damaged) show one plain explanation instead of "Invalid packet size". No protocol or storage change.

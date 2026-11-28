@@ -91,9 +91,9 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
   </div>
   <p class="eyebrow">Security overview · version 1.1.0</p>
   <h1>How Enigma keeps secrets</h1>
-  <p class="muted">Enigma is an Android app for sending encrypted messages and files through any messenger you already use. Keys are made on the phone, exchanged in person, and never touch a server. This page explains each layer, what it protects against, and where its limits are.</p>
+  <p class="muted">Enigma is an Android app for sending encrypted messages and files through any messenger you already use. Keys are made on the phone, exchanged only by joining (in person, or remotely with a passphrase), and never touch a server. This page explains each layer, what it protects against, and where its limits are.</p>
   <div class="status">
-    <span class="chip on">Keys exchanged in person</span>
+    <span class="chip on">Keys exchanged by joining</span>
     <span class="chip on">Forward secrecy per message</span>
     <span class="chip on">Two algorithm families</span>
     <span class="chip on">Two-step unlock</span>
@@ -154,7 +154,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
     <table>
       <thead><tr><th>Key</th><th>Algorithms</th><th>Lifetime</th><th>Job</th><th>Size</th></tr></thead>
       <tbody>
-        <tr><td><strong>Identity</strong></td><td>Ed25519 + ML-DSA-65 signing, X25519 agreement</td><td>Until you start fresh</td><td>Proves who you are. Exchanged only in person. Its fingerprint is a SHA-256 of all three public keys.</td><td class="num">2,016 B public</td></tr>
+        <tr><td><strong>Identity</strong></td><td>Ed25519 + ML-DSA-65 signing, X25519 agreement</td><td>Until you start fresh</td><td>Proves who you are. Exchanged only by joining: in person, or by passphrase-checked files. Its fingerprint is a SHA-256 of all three public keys.</td><td class="num">2,016 B public</td></tr>
         <tr><td><strong>One-time keys</strong></td><td>X25519 + ML-KEM-768</td><td>One message</td><td>Each message to you uses one; its private half is deleted after that message is opened. 100 held per contact.</td><td class="num">1,312 B each</td></tr>
         <tr><td><strong>Backup key</strong></td><td>X25519 + ML-KEM-768</td><td>Replaced every 30 days, kept 365 more</td><td>Used only when a sender has run out of your one-time keys. Messages using it are marked "Reduced protection".</td><td class="num">1,312 B</td></tr>
         <tr><td><strong>Owner reserve</strong></td><td>X25519 + ML-KEM-768</td><td>Until a new member joins</td><td>20 public one-time keys each member gives the owner, so members who join later can message you at full protection from the first message.</td><td class="num">20 × 1,312 B</td></tr>
@@ -199,7 +199,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
 <!-- JOINING -->
 <section id="joining">
   <p class="eyebrow">Building trust</p>
-  <h2>Joining a group happens face to face</h2>
+  <h2>Joining a group: in person, or by passphrase</h2>
   <p>There is no key server and no directory. The owner's phone and the joining phone meet in person, connect over a local hotspot or the same Wi-Fi, and both screens show a six-digit check code that the two people compare before anything is accepted.</p>
   <p><strong>From a distance (1.1.0):</strong> the two people agree a passphrase of four or more words by voice, then swap two files over Signal or any app. The request holds only public keys; the invitation is encrypted to the joining phone. Each file carries a tag made with the passphrase (PBKDF2-SHA-256, 310,000 rounds, then HMAC), so a swapped file is refused. A request lasts seven days and works once.</p>
   <div class="fig wide">
@@ -287,7 +287,8 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
 <section id="forward">
   <p class="eyebrow">Stolen tomorrow, safe today</p>
   <h2>Forward secrecy: every key is used once</h2>
-  <p>If someone records your messages now and steals your phone next year, the keys those old messages needed are already gone. Pools refill automatically: every message carries ten new keys back to the other person, with no time limit and no fixed count.</p>
+  <p>If someone records your messages now and steals your phone next year, the keys those recorded copies needed are already gone. Pools refill automatically: every message carries up to ten new keys back to the other person, with at most 100 outstanding per person.</p>
+  <p><strong>What this does not cover:</strong> Enigma keeps its own readable history of the last 200 messages you opened or sent, so whoever unlocks the phone can read those. Messages not yet opened, and <em>Reduced protection</em> messages (backup key, kept up to 395 days), can also still be opened. View-once messages are never kept, and removing a group deletes its history. There is no ratchet: after a phone is compromised, future messages are exposed until you start fresh and rejoin.</p>
   <div class="fig wide">
     <svg viewBox="0 0 900 200" role="img" aria-label="Lifecycle of a one-time key">
       <defs><marker id="ar4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" class="fill-mint"/></marker></defs>
