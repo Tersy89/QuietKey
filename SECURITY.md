@@ -187,6 +187,18 @@ Removing or blocking a member deletes the keys you hold for them, including your
 
 Reset requires a fresh passphrase and the exact typed RESET, then calls Android's clearApplicationUserData, destroying this installation's keys, vault, history, cache, setup, permissions and URI grants while keeping the APK. Files outside the app remain. Android Settings offers the destructive reset after a forgotten passphrase. Neither reset nor deletion guarantees physical flash erasure.
 
+## Planned: optional group relay (not implemented)
+
+A self-hosted relay is designed but **not built**; the 1.1.0 build never uses the network for messages. SYSTEM_DESIGN.md ("Planned: optional group relay") has the full design. If it is built as designed, these are the intended security properties for a group that turns it on:
+
+- **Layering.** The relay carries the same ENG5 packages. Its pinned TLS link (and optional WireGuard) is an outer layer only. Reading a message still needs the recipient's one-time keys and the group secret; forging one still needs both sender signatures. The relay never handles joining.
+- **What the operator learns.** Members' IP addresses, the timing and size of packages, and which pseudonymous mailbox sends to which within the group. Not names, fingerprints or content.
+- **What the operator can do.** Drop, delay or replay packages and falsely claim "Sent". Replays are refused by the opened-message log; losses are covered by the sender's outbox, other relays and sharing by hand. It cannot forge messages or Delivered/Read receipts, which are signed ENG5 messages, or add members, which needs the owner-signed roster.
+- **Storage.** Packages are held only until collected, up to the owner's hold time (default 7 days, maximum 30), in memory unless the operator chooses a ciphertext disk spool.
+- **Locked phones.** Background collection only downloads ciphertext. Opening, key deletion and receipts happen after unlock, so the forward-secrecy table is unchanged: a collected but unopened message is in the "not yet opened" row.
+- **Push.** UnifiedPush wake-ups carry no content; the distributor (ideally the owner's own ntfy) sees wake-up timing. Firebase is not used.
+- **Remaining limits.** The TLS key exchange may be classical, so recorded relay traffic exposes link metadata to a future quantum attacker, not message content. A stolen phone's relay key can collect that member's ciphertext until the owner removes them. A group with a relay no longer has the "never uses the network" property.
+
 ## Limits that remain
 
 - The design and code are not independently audited. Enigma's own combinations (group secret in the key, signed one-time keys, owner reserve, multiple recipients) are not standard protocols.

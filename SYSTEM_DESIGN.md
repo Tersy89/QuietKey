@@ -1,6 +1,6 @@
 # Enigma system design
 
-Version: 1.1.0 (versionCode 14), a development prototype release. Updated: 31 October 2026.
+Version: 1.1.0 (versionCode 14), a development prototype release. Updated: 29 November 2026.
 
 This is the living description of the implemented system. Update it with the code whenever its architecture, workflows, security or limitations change. Test evidence belongs in VERIFICATION.txt; threat details belong in SECURITY.md. Planned work is listed separately at the end. Earlier versions (0.3 to 0.6.0) used RSA identities, QKD3/file-v3 packets and QKJ1/QKG2/QKA1 joining; those were removed in 0.7.0 and are described only in the change log.
 
@@ -219,15 +219,163 @@ Limits that remain:
 11. **Two algorithm families** (30 October 2026): to guard against a break in one algorithm, every key agreement combines X25519 with ML-KEM-768 (FIPS 203) and every packet signature combines Ed25519 with ML-DSA-65 (FIPS 204). Reading a message needs both agreement algorithms broken (and the group secret); forging one needs both signature algorithms broken. RSA was considered and rejected: it fails to the same quantum attack as X25519 and its key generation is too slow for one-time key pools. Costs: an ML-KEM public key is 1,184 bytes, each recipient entry gains 1,088 bytes, each signature is 3,373 bytes and each identity 2,016 bytes. Packet limits were raised to match.
 12. **Two-step unlock with wipe** (30 October 2026): passphrase or biometrics, then a 4-digit PIN. Five wrong PINs, or the panic PIN (default 9999, changeable), erase Enigma's keys and data. The PIN is part of the vault key, so a copied file cannot be PIN-guessed without the first step.
 13. **Remote joining by passphrase** (31 October 2026, owner request): joining by file uses a passphrase agreed by voice instead of a live check code, a seven-day request instead of five minutes, the share sheet instead of save-and-copy, and no confirmation file. "Never expire" was not adopted: a request works once, and seven days keeps an old file in a chat harmless.
+14. **Optional self-hosted relay** (29 November 2026, owner request; planned, not implemented): groups that want delivery without Signal may run their own relay on a Pi, computer, server or spare phone. It is a transport only: it forwards the unchanged ENG5 packages, holds them only until collected (default 7 days, memory only by default), never takes part in joining, and does not replace manual sharing. Multiple relays per group for redundancy; signed Delivered and optional Read receipts; check-in chosen per person (only when open, a fixed interval, or instant through UnifiedPush). Firebase push rejected because every relay would need the developer's Firebase key or a central gateway. See "Planned: optional group relay".
 
 ## Verification and future work
 
 Executed build and test evidence is recorded in VERIFICATION.txt, not inferred from this design. Automated checks cover the pure-Java protocol classes (73 JVM tests at 1.1.0) and emulator PIN, vault and screenshot tests; physical-phone joining, messaging and the panic PIN were checked by the owner on two phones with the 0.7.0 build, and the 1.0.0 number pad has been checked on an emulator. Remaining manual checks are listed in TESTING.md.
 
-Planned work, not implemented: reserve replenishment; an explicit "Send group update" button; a second admin who can sign updates; replacing the group secret when a member is removed (decisions 1-3); chunked streaming for large files; a dedicated personal file vault or recovery design if requested; accessibility and device-size coverage; an independent security audit. These are not claims about the current build.
+Planned work, not implemented: reserve replenishment; an explicit "Send group update" button; a second admin who can sign updates; replacing the group secret when a member is removed (decisions 1-3); chunked streaming for large files; a dedicated personal file vault or recovery design if requested; accessibility and device-size coverage; an independent security audit; the optional group relay (decision 14, designed in the next section). These are not claims about the current build.
+
+## Planned: optional group relay (not implemented)
+
+**Status: design proposal for owner approval, 29 November 2026. None of this is in the 1.1.0 build.** Everything above this section describes the code as it is; this section describes work that has not started. Names and limits here are targets and may change during implementation, and this section will be rewritten as implemented behaviour when it lands.
+
+### Purpose and principles
+
+Some groups want messages to arrive without sharing each file through Signal. The relay is an **optional, self-hosted transport**. A group owner runs it on a Raspberry Pi, a computer, a cheap cloud server or a spare Android phone. Its only job is to pass Enigma's existing encrypted messages from one member's phone to another's.
+
+Rules the design must keep:
+
+1. **Optional and per group.** A group without a relay works exactly as today. Nearby joining, remote joining by file and sharing messages through Signal, email or USB are unchanged.
+2. **Transport only; it adds a layer and replaces none.** The relay carries the same ENG5 packets, byte for byte. Messages are still sealed to each recipient's one-time keys and the group secret, and signed with Ed25519 + ML-DSA-65. The relay link's own encryption (TLS, optionally inside WireGuard) is an extra outer layer and never stands in for ENG5 encryption. This is the same rule as joining, where a transport key never stands in for the recipient-encrypted invitation.
+3. **Never part of joining or trust.** Invitations still go in person or by passphrase-checked file. The relay is never a key directory. It cannot add members, change the roster or vouch for anyone.
+4. **Forward, don't store.** The relay keeps a message only until the recipient's phone has collected it, and drops anything uncollected after a hold time the owner sets. By default it holds messages in memory only. The sender's phone, not the relay, is responsible for a message until delivery is confirmed.
+5. **Manual sharing always remains.** Every message can still be shared by hand. If no relay delivers a message, Enigma offers to share it through Signal or another app instead.
+6. **No Google dependency.** Wake-ups use the open UnifiedPush standard through a distributor the group chooses, or no push at all. Firebase Cloud Messaging is not used (see "Why not Firebase push").
+
+### Parts
+
+| Part | Responsibility |
+|---|---|
+| Relay core (pure Java 17, no Android dependency) | ERL1 link protocol, admission, per-mailbox queues, hold-time expiry, quotas, push wake-ups. Shared by every way of running a relay, and tested by JVM unit tests like the existing protocol classes. |
+| `enigma-relay.jar` | Standalone relay for Windows, macOS, Linux and Raspberry Pi (any Java 17 runtime). Also shipped as a Docker image. Prints a setup QR on first start. |
+| Enigma "relay mode" (later stage) | The same core inside the Enigma app, running as a foreground service on a spare phone kept plugged in on home Wi-Fi. |
+| App: relay client | Relay settings (owner), registration, outbox, check-ins, receipts and message status in the app. |
+
+### How phones reach a relay
+
+- **Default: the internet with a pinned TLS 1.3 connection.** The relay has its own long-term TLS key. Its SHA-256 public-key pin travels in the owner-signed relay list, so phones accept only that key and never rely on certificate authorities. The relay needs a reachable address: a cloud server, or a home router with one port forwarded.
+- **Optional: WireGuard in front.** The owner can put the relay behind a WireGuard server, for example on the same Pi, so it is not exposed to the internet. Members then use the official WireGuard app with a config the owner gives them, and the relay list holds the tunnel address. Enigma itself does not embed WireGuard. Android allows one VPN at a time, so this clashes with any other VPN a member uses; the guide will say so.
+- **A phone used as a relay** must be on Wi-Fi with a forwarded port, or behind WireGuard, because mobile networks normally block incoming connections. It must stay plugged in with battery optimisation off.
+- Enigma contacts only the hosts in the signed relay list. Cleartext traffic stays forbidden.
+
+### Setting up a relay (owner)
+
+1. Run the relay. On first start it creates its TLS key and a one-time setup code, and shows both as a QR code (terminal, web page on localhost, or the relay-mode screen).
+2. On the owner's phone: Group details → **Relays → Add relay**, then scan the QR. The owner's phone claims the relay by signing the setup challenge with a new **relay admin key**, created for that group and kept in the vault. From then on the relay accepts configuration only from that key.
+3. The owner sets the relay's label, its address (and WireGuard address, if any) and the **hold time**: default 7 days, maximum 30 days.
+4. A group can list **up to four relays**. The list (address, port, TLS pin and label for each) becomes part of the owner-signed roster at a new revision. It reaches members inside the roster carrier of the owner's next ENG5 message, the same way roster updates travel today.
+
+### Member access and mailboxes
+
+- When a member's phone first learns that its group has relays, it creates a **relay key**: an Ed25519 key pair for that group, separate from its identity. Its **mailbox ID** is a 128-bit hash of the public half, so the relay never sees identity keys or fingerprints.
+- **Registration.** The signed roster also carries a **group relay token**: 32 random bytes, encrypted with the roster so only members hold it.
+  - A phone that presents the token but is not yet registered may do one thing: leave a small, rate-limited ENG5 control message for the owner's mailbox. That message carries its relay public key, signed by its identity inside the encryption.
+  - The owner's phone opens it, checks the sender is a current member, adds the relay key to the group's **access list** and sends the signed list to every relay. The relay accepts only access lists signed by the relay admin key.
+  - The owner's next roster tells members each other's mailbox IDs, and from then on that member can send and collect normally.
+- **Removal.** When the owner removes a member, the access list drops their relay key and the roster carries a new group relay token. Each relay then refuses that key and discards anything queued for that mailbox. As today, removal does not erase what the removed phone already holds.
+- Joining never uses the relay. A new member registers with the relays only after joining normally.
+
+### The ERL1 link
+
+ERL1 is a framed protocol over the pinned TLS connection, with bounded lengths and strict frame types:
+
+1. **Hello and authentication.** The relay sends a random challenge. The phone answers with its relay public key and an Ed25519 signature over the challenge, the relay's TLS pin and the group ID. Registered keys get full access; the token-only state above gets the one owner-bound message.
+2. **PUT.** Sends one ENG5 package with a message ID and the list of recipient mailbox IDs. The relay replies **accepted** once the package is queued for every listed recipient. That reply is the "Sent" tick.
+3. **FETCH / ITEM / DONE.** The phone lists and downloads what is queued for its mailbox. DONE tells the relay to delete that mailbox's reference at once. The package itself is deleted when no mailbox still needs it, or when the hold time ends.
+4. **PUSH-REGISTER.** Optionally gives the relay a UnifiedPush endpoint URL for this mailbox.
+5. **ACCESS.** Owner only: a new access list, signed by the relay admin key.
+
+Relay limits (targets): one package up to 64 MiB; 256 MiB queued per mailbox; a global queue cap set by the operator; rate limits for unregistered clients. When a queue is full the relay refuses the PUT, and the sender's phone tries again later.
+
+**Storage mode.** Memory only by default, so nothing is written to disk and a reboot empties the queue. Senders then re-send, because their outbox still holds every unconfirmed message. A disk spool is an operator option for small devices; it stores only ENG5 ciphertext and deletes on DONE or expiry.
+
+### Sending, the outbox and redundancy
+
+```mermaid
+sequenceDiagram
+    participant A as Sender's phone
+    participant R as Relay (one of up to four)
+    participant P as Push distributor (optional)
+    participant B as Recipient's phone
+    A->>R: PUT ENG5 package (pinned TLS)
+    R-->>A: accepted (Sent)
+    R->>P: wake-up, no content
+    P->>B: wake-up
+    B->>R: FETCH
+    R-->>B: ENG5 package
+    B->>R: DONE (relay deletes it)
+    Note over B: On unlock: open and verify as today
+    B->>R: PUT receipt batch (ENG5 to sender)
+    R-->>A: receipt (Delivered, Read)
+    Note over A: Outbox entry cleared
+```
+
+- **Sending.** Sending is unchanged up to the sealed package. After sealing, the package goes into an **outbox**, which reuses the existing outgoing-package store. Enigma sends it to **every relay in the group's list**. Share again stays available on every outgoing item.
+- **Outbox rules.** An outbox entry is kept until every recipient has sent a signed Delivered receipt, the message expires, or the user cancels it. On each check-in, packages that a relay no longer holds (it expired, rebooted or refused them) are sent again. After 7 days undelivered, the item offers **Share through another app** for the recipients still missing.
+- **Redundancy.** Relays never talk to each other, so there is nothing to keep in sync. One working relay is enough. The recipient's phone collects from every relay and drops copies it already has, using the existing per-group opened-message log. A duplicate from a second relay is dropped silently, not shown as a replay error. The cost is one upload per relay.
+- **Groups and multiple recipients.** One package with all recipients' entries is uploaded once per relay, listing each recipient's mailbox. This is the same package Enigma makes today for several recipients.
+
+### Receiving and check-ins
+
+Each person chooses how their phone checks in, per device:
+
+| Setting | Behaviour |
+|---|---|
+| Only when Enigma is open | No background activity at all. Enigma checks each relay when the app is unlocked, and whenever **Check now** is tapped. |
+| Every 15 min, 30 min, 1 hour or 6 hours | Android WorkManager periodic job. **Default: every 15 minutes.** 15 minutes is Android's minimum, and battery saver or Doze can delay checks. |
+| Instant | A UnifiedPush wake-up makes the phone check at once. Without a distributor, a foreground service can instead keep a connection open, which shows a permanent notification and costs battery. |
+
+**Background collection works while Enigma is locked.** The vault keys are not in memory then, so the phone cannot open, verify or reply to messages. It only downloads the ENG5 packages into a bounded inbox of ciphertext (200 MiB) inside app storage, sends DONE, and may show a plain notification: "New Enigma message", with no sender, group or content. When the user next unlocks Enigma, the packages are opened through the same verification path as a received file today. That is the moment the one-time keys are used and deleted and the item enters the readable history.
+
+**View once** packages stay sealed in the inbox until viewed, as now.
+
+**Why not Firebase push.** Android's built-in push is Firebase Cloud Messaging, a Google service tied to one developer's Firebase project. Sending a push needs that project's secret key. Every self-hosted relay would have to hold it, and anyone holding it could push to every Enigma user. The usual alternative is a central push gateway, which is the central server this design avoids. Even an empty push also tells Google which phone was woken, and when. **UnifiedPush** avoids both problems: the owner can run the ntfy distributor on the same Pi, the relay posts an empty wake-up to the member's endpoint, and members install the ntfy app. A member using a public ntfy server lets that server see the timing of their wake-ups. Firebase may be reconsidered only if the owner accepts Google seeing wake-up timing.
+
+### Receipts
+
+| Tick | Meaning | Vouched by |
+|---|---|---|
+| ✓ Sent | At least one relay accepted the package. | The relay (unsigned). |
+| ✓✓ Delivered | The recipient's phone opened and verified it. | The recipient's phone (signed). |
+| Read | The recipient viewed it in Enigma. | The recipient's phone (signed). Optional. |
+
+- **Delivered and Read receipts are themselves ENG5 messages** to the original sender, with a receipt content type that never appears in the history. They carry the usual refill keys, so they do not drain key pools.
+- **Batching.** One receipt message per sender per check-in lists every message ID delivered or read since the last one. Receipts never get receipts.
+- **When Delivered appears.** It appears after the recipient **unlocks** Enigma, because only then can their phone open the message and sign. The message's detail screen also shows "Collected from relay", which is relay-reported and unsigned, so a sender can tell "their phone has it" from "they have opened Enigma".
+- **Delivered receipts** are always sent, because the sender's outbox needs them.
+- **Read receipts** default to on. Each person can turn them off, and turning them off also hides other people's read ticks from them. In groups the status shows counts, for example "Delivered to 4 of 6, read by 2".
+- Receipts are sent only through relays. A message shared by hand gets no automatic receipt.
+
+### What the relay operator can and cannot learn or do (planned)
+
+- **Can see:** members' IP addresses (or WireGuard addresses), the timing and size of every package, and which pseudonymous mailbox sends to which inside the group. With pushes enabled, it also sees push endpoints.
+- **Cannot:** read any message or receipt, forge a message, forge a Delivered or Read receipt, add a member, change the roster, or learn names or identity fingerprints.
+- **A malicious or broken relay can:**
+  - drop, delay or withhold messages, which is handled by outbox retries, other relays and the Share fallback;
+  - replay a package, which the opened-message log refuses;
+  - claim "Sent" falsely, which is why Sent is not proof of delivery.
+- **Link encryption is classical today.** TLS key exchange may be classical (X25519) unless the Java runtime offers the hybrid X25519MLKEM768 group. A future quantum attacker who records relay traffic would then learn link metadata. The ENG5 contents stay protected by the hybrid design.
+- **A stolen phone's relay key** lets the thief collect that member's queued ciphertext, which still needs the vault to read, until the owner removes the member.
+- The claim "messages never use the network" becomes "messages never use the network unless the group has a relay". SECURITY.md lists these trade-offs.
+
+### Delivery stages
+
+| Stage | Scope | Evidence before moving on |
+|---|---|---|
+| R1 | Relay core and `enigma-relay.jar`: ERL1, admission, queues, hold time, memory mode | JVM tests with simulated clients: auth, wrong pin, unregistered limits, DONE deletes, expiry, quotas, access-list signature |
+| R2 | App: relay list in the signed roster, owner setup by QR, registration, outbox, **Check now** | Relay on the PC with two disposable emulators (reached at 10.0.2.2); a message delivered both ways; Signal sharing still works |
+| R3 | Background check-ins, locked-phone inbox, receipts and status ticks | Emulator: locked collection, Delivered after unlock, Read on and off |
+| R4 | UnifiedPush wake-ups | Emulator with a local ntfy server |
+| R5 | Multiple relays, removal and token rotation, disk spool, Docker image, Enigma relay mode | One relay stopped mid-test; removed member refused; owner's physical-phone check |
+| R6 | User guide, security overview, README | Documentation checked against code |
+
+Each stage updates this document, SECURITY.md, TESTING.md and VERIFICATION.txt in the same change, and moves its part of this section into the implemented description above.
 
 ## Change log
 
+- Proposal / 29 November 2026: optional self-hosted group relay designed for owner approval (transport only over pinned TLS, optional WireGuard; forward-and-forget queues; owner-signed relay list and access list; outbox with multiple relays; signed receipts; per-person check-ins with UnifiedPush). Not implemented; the build remains 1.1.0.
 - 1.1.0 / 27 November 2026 (documentation): forward-secrecy scope written out (captured copies are protected; the readable vault history, unopened messages and backup-key messages are not); README claim corrected; refill limits stated; identity exchange, replay log and joining-file opening brought in line with 1.1.0 code. No code change.
 - 1.1.0 / 31 October 2026: remote joining by file (Signal or any app). Request and invitation carry an EJP1 HMAC tag keyed by PBKDF2 of a passphrase agreed by voice; remote requests last seven days (nearby stays five minutes); files are shared through the share sheet and open from other apps; the confirmation file is gone (first message confirms). New JoinPhrase class and Vault.joiningKey; QKJ4/QKG4 formats unchanged apart from the accepted lifetime.
 - 1.0.0 / 30 October 2026 (documentation): SYSTEM_DESIGN.md and SECURITY.md rewritten to describe only the 1.0.0 design; the 0.6.0 RSA, QKD3/file-v3 and QKJ1/QKG2/QKA1 sections were removed (they remain in git history).
