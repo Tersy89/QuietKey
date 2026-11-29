@@ -11,19 +11,42 @@ public final class InboxTest {
     private static MessageRecord record(String id,String group,String sender,String recipient,String name,long created,boolean outgoing){
         return new MessageRecord(id,group,sender,recipient,"file",UUID.randomUUID()+".plain",name,Inbox.TEXT_NAME.equals(name)?Inbox.TEXT_MIME:"application/pdf","",created,0,outgoing,false);
     }
-    @Test public void chatsGroupByGroupAndOtherPersonNewestFirst(){
+    private static MessageRecord msg(String id,String sender,List<String> to,boolean everyone,boolean outgoing,long created,String route){
+        return new MessageRecord(id,"g1",sender,to,"file",UUID.randomUUID()+".plain",Inbox.TEXT_NAME,Inbox.TEXT_MIME,"",created,0,outgoing,false,everyone,null,route);
+    }
+    /** 2.0.0: group chat, direct and small chats are separate threads, whichever way each message travelled. */
+    @Test public void conversationsSeparateGroupDirectAndSmallChats(){
         List<MessageRecord> history=Arrays.asList(
-            record("1","g1","me","bob","a.png",100,true),
-            record("2","g1","bob","me",Inbox.TEXT_NAME,300,false),
-            record("3","g2","me","bob","b.pdf",200,true),
-            record("4","g1","me","carol","c.txt",50,true));
-        List<Inbox.Chat> chats=Inbox.chats(history);
-        assertEquals(3,chats.size());
-        assertEquals("g1",chats.get(0).group);assertEquals("bob",chats.get(0).member);assertEquals(2,chats.get(0).items.size());
-        assertEquals("2",chats.get(0).last().id);assertEquals("1",chats.get(0).items.get(0).id);
-        assertEquals("g2",chats.get(1).group);assertEquals("carol",chats.get(2).member);
-        assertEquals(Arrays.asList("1","2"),ids(Inbox.thread(history,"g1","bob")));
-        assertTrue(Inbox.thread(history,"g2","carol").isEmpty());
+            msg("1","me",Arrays.asList("bob","carol"),true,true,100,MessageRecord.ROUTE_SIGNAL),
+            msg("2","bob",Arrays.asList("me","carol"),true,false,200,MessageRecord.ROUTE_FILE),
+            msg("3","me",Collections.singletonList("bob"),false,true,300,MessageRecord.ROUTE_EMAIL),
+            msg("4","bob",Collections.singletonList("me"),false,false,400,MessageRecord.ROUTE_TEXT),
+            msg("5","bob",Arrays.asList("me","carol"),false,false,500,MessageRecord.ROUTE_FILE),
+            msg("6","me",Arrays.asList("carol","bob"),false,true,600,MessageRecord.ROUTE_SHARE),
+            record("7","g1","carol","me",Inbox.TEXT_NAME,50,false));      // written by 1.x: one recipient
+        List<Inbox.Chat> chats=Inbox.chats(history,"me");
+        assertEquals(4,chats.size());
+        assertEquals("bob,carol",chats.get(0).key);assertEquals(Arrays.asList("5","6"),ids(chats.get(0).items));assertFalse(chats.get(0).everyone);assertFalse(chats.get(0).direct());
+        assertEquals("bob",chats.get(1).key);assertTrue(chats.get(1).direct());assertEquals(Arrays.asList("3","4"),ids(chats.get(1).items));
+        assertEquals(Inbox.EVERYONE,chats.get(2).key);assertTrue(chats.get(2).everyone);assertEquals(Arrays.asList("1","2"),ids(chats.get(2).items));
+        assertEquals("carol",chats.get(3).key);
+        assertEquals(Arrays.asList("1","2"),ids(Inbox.thread(history,"g1",Inbox.EVERYONE,"me")));
+        assertEquals(Arrays.asList("5","6"),ids(Inbox.thread(history,"g1",Inbox.key(Arrays.asList("carol","bob"),false),"me")));
+        assertEquals(Arrays.asList("bob","carol"),Inbox.people("bob,carol"));assertTrue(Inbox.people(Inbox.EVERYONE).isEmpty());
+        // The other side of the same direct chat sees it under "me".
+        assertEquals("me",Inbox.key(msg("3","me",Collections.singletonList("bob"),false,false,300,MessageRecord.ROUTE_EMAIL),"bob"));
+    }
+    @Test public void mentionsAreShownWithEachReadersOwnNames(){
+        String typed="Hi @Sam and @Jo, bring chairs";List<int[]> ranges=Arrays.asList(new int[]{3,7},new int[]{12,15});
+        String body=Inbox.encode(typed,ranges);assertEquals("Hi ￼ and ￼, bring chairs",body);
+        Map<String,String> names=new HashMap<>();names.put("s1","Samantha");names.put("j1","You");
+        Inbox.Shown shown=Inbox.show(body,Arrays.asList("s1","j1"),names::get);
+        assertEquals("Hi @Samantha and @You, bring chairs",shown.text);
+        assertArrayEquals(new int[]{3,12},shown.ranges.get(0));assertEquals("@You",shown.text.substring(shown.ranges.get(1)[0],shown.ranges.get(1)[1]));assertEquals(Arrays.asList("s1","j1"),shown.who);
+        assertEquals("@? hello",Inbox.show(SealedProtocol.MENTION+" hello",Collections.emptyList(),names::get).text);
+        assertThrows(IllegalArgumentException.class,()->Inbox.encode(typed,Arrays.asList(new int[]{3,7},new int[]{5,9})));
+        MessageRecord m=new MessageRecord("1","g","bob",Arrays.asList("me","carol"),"file",UUID.randomUUID()+".plain",Inbox.TEXT_NAME,Inbox.TEXT_MIME,"",1,0,false,false,true,Collections.singletonList("me"),"");
+        assertTrue(Inbox.mentions(m,"me"));assertFalse(Inbox.mentions(m,"carol"));
     }
     private static List<String> ids(List<MessageRecord> records){List<String> out=new ArrayList<>();for(MessageRecord r:records)out.add(r.id);return out;}
     @Test public void labelsAndPreviewLimits(){

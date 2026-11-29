@@ -1,4 +1,4 @@
-# Enigma 1.1.0 security model
+# Enigma 2.0.0 security model
 
 Development prototype, not independently audited. Nothing here is a security audit. See SYSTEM_DESIGN.md for the implemented architecture and formats and VERIFICATION.txt for the tests actually executed. SECURITY_REVIEW.md records the historical 0.3 findings.
 
@@ -101,7 +101,7 @@ No protection is promised for plaintext on a compromised unlocked phone, a recip
 - Signatures: Ed25519 (64 bytes) followed by ML-DSA-65 (FIPS 204, 3,309 bytes). Both must verify. Backup and one-time keys carry an Ed25519 signature only, to keep key pools small, and only travel inside packets with a hybrid signature or inside the owner-signed roster.
 - Content: AES-256-GCM with fresh nonces and 128-bit tags. HKDF-SHA-256 for derivation. Bouncy Castle 1.86 supplies the primitives; no global provider is installed.
 - Randomness: Android SecureRandom is the foundation. Camera digests (at setup and group creation) and accelerometer and gyroscope readings (while unlocked) are mixed in with HKDF. They can only add unpredictability; they are not a measured entropy guarantee. The vault master key and the PIN salt use SecureRandom only.
-- Formats: ENG5 (messages, file `.enigma` or `ENG5:` text), QKJ4 / QKG4 / QKA4 (joining request, invitation, receipt), EJP1 (passphrase tag on remote joining files), QKB1 (the QR/NFC bootstrap), EJW1 (local joining frames), vault format 3. Big-endian numbers, Java modified UTF-8 strings, length-prefixed bounded blobs, strict versions and trailing-data checks.
+- Formats: ENG6 (messages, file `.enigma` or `ENG6:` text; 2.0.0 adds the signed everyone flag and mentions to ENG5, which 2.0.0 refuses with an update hint), QKJ4 / QKG4 / QKA4 (joining request, invitation, receipt), EJP1 (passphrase tag on remote joining files), QKB1 (the QR/NFC bootstrap), EJW1 (local joining frames), vault format 3. Big-endian numbers, Java modified UTF-8 strings, length-prefixed bounded blobs, strict versions and trailing-data checks.
 - Limits: 50 MiB content, up to 50 recipients and 30 devices per group. Outer message header 256 KiB, inner header 2 MiB, per-recipient entry 4,096 bytes. Join request 64,000, invitation 600,000, receipt 200,000 characters, roster 256 KiB. Whole message content is held in memory while sealing or opening (no chunked streaming yet).
 - Public fingerprints are the SHA-256 of all three public keys (2,016 bytes).
 
@@ -181,6 +181,15 @@ Opening from other apps: Enigma accepts ACTION_VIEW and ACTION_SEND for `.enigma
 
 Visible message metadata includes the group ID and opaque key IDs; the carrier app knows who sent a file to whom, when and how large. There is no padding or transport-metadata protection.
 
+## Chats, mentions and routes (2.0.0)
+
+- **Which chat a message is in comes from signed data.** The recipient list, the "sent to everyone" flag and the @mentions are inside the encryption and covered by the sender's hybrid signature, so a relay, messenger or other member cannot move a message from a direct chat into a group chat, add people to it or add a mention. Every recipient still sees the full recipient list, like an email "To:" line. A group chat goes to the members the sender's phone knows at that moment; someone the sender has not yet seen join does not get it.
+- **Mentions.** Only people the message is addressed to can be mentioned; sealing and opening both refuse anything else. Names are never sent: each phone shows its own name for the member, and "@You" for itself.
+- **One thread whichever way a message travels.** The same package can be sent by Signal, email, the share sheet or as text; it is recognised by its message ID and shown once, and a one-time-key message can still be opened only once.
+- **Status is honest.** Enigma shows how a message was handed over (↗ Signal, email, shared, text). It cannot see whether the other app delivered it, so there are no delivered or read ticks until the planned relay.
+- **What the outside app learns.** Unchanged: it carries ciphertext and sees who sends files to whom, when and how large. A group chat message is one package for all recipients, so its size grows with the number of recipients.
+- **On the phone.** Typed text shown in bubbles and photo previews are decrypted into memory only and cleared when Enigma locks. The remembered route per chat is stored inside the encrypted vault. The manifest's `<queries>` entries (the Signal package and mailto:) only let Enigma check whether to offer Signal and Email; they grant no access to those apps' data. Handing a message to another app still leaves Enigma, which locks it.
+
 ## Removal and reset
 
 Removing or blocking a member deletes the keys you hold for them, including your unused one-time private keys issued to them, unless they are still trusted in another group on the phone (keys are per person, not per group). Deleting a group or adopting a roster that drops someone does the same. It does not erase secrets already held on their phone. For revocation, create a fresh group and invite only remaining members. Automatic rekeying, a second admin and a group-update button are not implemented.
@@ -189,9 +198,9 @@ Reset requires a fresh passphrase and the exact typed RESET, then calls Android'
 
 ## Planned: optional group relay (not implemented)
 
-A self-hosted relay is designed and approved. Only its first stage, the relay program itself (`relay/`, `enigma-relay.jar`), is built and tested; the 1.1.0 app does not use it and never uses the network for messages. SYSTEM_DESIGN.md ("Planned: optional group relay") has the full design, and the [illustrated relay page](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) ([source](docs/relay.html)) shows the setup with diagrams. If it is built as designed, these are the intended security properties for a group that turns it on:
+A self-hosted relay is designed and approved. Only its first stage, the relay program itself (`relay/`, `enigma-relay.jar`), is built and tested; the 2.0.0 app does not use it and never uses the network for messages. SYSTEM_DESIGN.md ("Planned: optional group relay") has the full design, and the [illustrated relay page](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) ([source](docs/relay.html)) shows the setup with diagrams. If it is built as designed, these are the intended security properties for a group that turns it on:
 
-- **Layering.** The relay carries the same ENG5 packages. Its pinned TLS link (over Tor or a direct connection) is an outer layer only. Reading a message still needs the recipient's one-time keys and the group secret; forging one still needs both sender signatures. The relay never handles joining.
+- **Layering.** The relay carries the same ENG6 packages. Its pinned TLS link (over Tor or a direct connection) is an outer layer only. Reading a message still needs the recipient's one-time keys and the group secret; forging one still needs both sender signatures. The relay never handles joining.
 - **Reaching the relay.** By default the relay is a Tor onion service, so it works behind any home router and neither side learns the other's IP address. Direct connections (forwarded port) are faster but show members' IP addresses to the relay. Tor code runs only for groups whose relay offers it, and only official Tor Project libraries are used.
 - **What the operator learns.** Members' IP addresses on direct routes (not on Tor), the timing and size of packages, and which pseudonymous mailbox sends to which within the group. Not names, fingerprints or content.
 - **What the operator can do.** Drop, delay or replay packages and falsely claim "Sent". Replays are refused by the opened-message log; losses are covered by the sender's outbox, other relays and sharing by hand. It cannot forge messages or Delivered/Read receipts, which are signed ENG5 messages, or add members, which needs the owner-signed roster.

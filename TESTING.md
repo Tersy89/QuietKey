@@ -33,9 +33,22 @@ Use disposable development data. To retain an installation, install over it and 
 
 ## JVM unit tests
 
-`gradlew testDebugUnitTest` runs the pure-Java tests, with no phone or emulator needed. `SealedProtocolTest`, `JoinProtocolTest`, `JoiningFlowTest`, `LocalJoinTest`, `JoinBootstrapTest` and `InboxTest` cover the 0.7.0 protocol: one-time keys, multiple recipients, group binding, key pools, entropy, joining, introductions, transport frames and labels. `SealedProtocolTest` also checks that damaging either the X25519 or the ML-KEM half of a key stops decryption, and that a signature needs both its Ed25519 and ML-DSA halves. It also checks that removing or blocking a member deletes the keys shared with them unless they are still in another group, and that the owner reserve is kept. `PinBoxTest` covers the PIN key, panic PIN and stored attempt count.
+`gradlew testDebugUnitTest` runs the pure-Java tests, with no phone or emulator needed. `SealedProtocolTest`, `JoinProtocolTest`, `JoiningFlowTest`, `LocalJoinTest`, `JoinBootstrapTest` and `InboxTest` cover the protocol: one-time keys, multiple recipients, group binding, key pools, entropy, joining, introductions, transport frames and labels. Since 2.0.0 they also cover the signed everyone flag and mentions (only recipients can be mentioned, tampering fails), refusal of ENG5 packages with an update hint, group/direct/small conversation threading independent of route (including 1.x records), and mention display and encoding. `SealedProtocolTest` also checks that damaging either the X25519 or the ML-KEM half of a key stops decryption, and that a signature needs both its Ed25519 and ML-DSA halves. It also checks that removing or blocking a member deletes the keys shared with them unless they are still in another group, and that the owner reserve is kept. `PinBoxTest` covers the PIN key, panic PIN and stored attempt count.
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
+
+## Chat 2.0 - priority phone checks
+
+Install 2.0.0 on every phone in the test group first (1.x and 2.0 can't open each other's messages).
+
+1. Group chat: in a three-person group, send in the group chat by Signal. Both others open it: it appears in their group chat with the sender's name, not in a direct chat.
+2. Direct chat: Groups → Manage members → Message → send to one person. Only that person can open it; the third gets "not addressed to you". It appears in the direct chat on both phones.
+3. Small chat: New chat → tick two people → send. It appears in a "Name, Name" chat on all three phones.
+4. Mentions: in the group chat type @, pick a person, send. That person's phone highlights "@You" and the bubble border, and says they were mentioned; the third phone shows "@Name" with its own name for that person.
+5. Routes: send once each by Signal, Email, Other app and Copy as text. "Remember for this chat" sets the route shown under the composer; long-press send changes it. With Signal not installed, Signal is not offered.
+6. Same message twice: long-press a sent bubble → send again by email. The receiver opens the Signal copy and the email copy; the message shows once and the second says "Already received".
+7. Old format: open a message made by a 1.x phone. It is refused with "made by an older Enigma (before 2.0)" and nothing opens.
+8. Back button: leaves a chat for Chats; a photo returns to its chat.
 
 ## Relay program (stage R1)
 
@@ -63,7 +76,7 @@ Run by the owner on two physical phones with the versionCode 12 build: joining b
 4. Join a third phone. After the owner sends any message to the second phone, the second and third phones message each other without "Reduced protection".
 5. Send one message to two people. Both open it; a third member gets "not addressed to you".
 6. View once: the message opens once and is not listed as openable afterwards.
-7. Send as text: paste the ENG5: text into a chat and open it with Receive, then Open pasted text.
+7. Send as text: paste the ENG6: text into a chat and open it with Chats → Open received, then Open pasted text.
 
 ## Automated Android checks
 
@@ -133,6 +146,8 @@ Update both phones to 0.5.0 (installs over 0.4.4; same debug signer). Owner crea
 5. Negative: a short phrase (refused before anything is made), a wrong phrase on either side, a request file opened on a phone that owns no group, an invitation opened on a phone with no waiting request, the same request opened twice for two groups, a modified file. All must be refused with a plain message.
 
 ## README screenshots
+
+MessageRecordTest (instrumentation, runs by default and touches no vault or keys) checks that a history record saved by 1.1.0 still reads after the 2.0.0 upgrade and that the 2.0.0 fields survive saving.
 
 docs/screenshots comes from ScreenshotTest. It is opt-in and emulator-only, and needs a fresh installation. It seeds demo members (Sam, Jordan) and genuinely encrypted demo messages, then renders the real screens from inside the app, because FLAG_SECURE blocks screen capture. Run it on a disposable emulator only:
 

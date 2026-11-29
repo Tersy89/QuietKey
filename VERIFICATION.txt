@@ -1,3 +1,40 @@
+Enigma 2.0.0 (versionCode 15): chat like a messenger - 29 November 2026
+
+Owner asked for a messaging-style chat that works the same over internal and external routes, @mentions
+in group chats, and a clear separation of one-to-one and one-to-many messages, as version 2.0.
+Group chats (to everyone), direct chats and small chats are separate conversations decided by the
+signed recipient list and a new signed everyone flag; @mentions are signed (U+FFFC placeholders and
+fingerprints, recipients only); a composer with attach, @, and a remembered route per chat (Signal,
+email, share sheet, text); received messages go to their chat and duplicates show once. Message
+format ENG6 (inner "Enigma/sealed/v3"); ENG5 packages refused with an update hint. Enigma.apk rebuilt
+(debug-signed, 2.0.0, 6,372,774 bytes, SHA-256
+971506dbd6e9054e4e634e6ba839bbe6a16138201ff0a37e0752d6bbffdd3b5e). docs/screenshots regenerated
+from ScreenshotTest demo data.
+
+Executed on this PC (Windows, JDK 17.0.20, Gradle 8.9, AGP 8.7.3):
+- gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug :relay:test
+  :relay:relayJar: success. 91 JVM tests, 0 failures: 77 app tests (new: group chat flag and
+  mentions carried and signed, tampering fails, only recipients can be mentioned, ENG5 refused with
+  the update hint, ENG6 text prefix, group/direct/small threading independent of route including
+  1.x records, mention display and encoding) and 14 relay tests. Lint: 0 errors, 32 warnings.
+- Disposable EnigmaShots emulator (sdk_gphone64_x86_64, Android 15), app data cleared first:
+  ScreenshotTest OK (1 test), rendering 12 screens from genuinely encrypted ENG6 demo messages
+  (group chat with mentions, direct chat with text, file and photo preview, small chat, route
+  chooser, New chat). Default instrumentation run OK (6 tests), including the new MessageRecordTest:
+  a history record in the exact 1.1.0 form reads as a one-recipient direct chat, and the new fields
+  survive saving.
+- Driven by hand on the same emulator (adb input, demo passphrase and PIN from ScreenshotTest):
+  unlock, open the Family group chat, type "Bring @", the mention picker listed Sam and Jordan,
+  picked Jordan, tapped send, chose Copy as text in the route chooser; Android's share sheet opened
+  with an ENG6: package. Leaving Enigma locked it; after unlocking it returned to the Family chat
+  showing "Bring @Jordan the cake" marked "text".
+Not run: any physical phone; sending between two phones on 2.0 (receiving is covered by JVM tests
+and the seeded demo messages only); Signal route (Signal not installed on the emulator); Email and
+share-sheet routes beyond the chooser; upgrading a phone that holds real 1.1.0 data (only the record
+format was checked); TalkBack and large fonts on the new screens. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Relay stage R1: relay program - 29 November 2026
 
 Owner approved the relay design (PR #10) and asked to start. Built the relay program on its own: new

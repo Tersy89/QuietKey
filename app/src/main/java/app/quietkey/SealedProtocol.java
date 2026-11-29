@@ -6,21 +6,24 @@ import java.util.*;
 import javax.crypto.Cipher;
 
 /**
- * 0.7.0 message package ("ENG5"), see SYSTEM_DESIGN "0.7.0 message security".
+ * Message package ("ENG6" since 2.0.0; "ENG5" in 0.7.0 to 1.1.0), see SYSTEM_DESIGN "Message security".
  * The content is encrypted once with a random content key. For each recipient that key is wrapped
  * under a hybrid secret: X3DH (sender identity + fresh ephemeral key, against the recipient's
  * identity, signed backup key and, when available, one single-use key) plus an ML-KEM-768
  * encapsulation to the same one-time key (or the backup key), all in one HKDF with the group
  * secret as salt. Reading a message therefore needs X25519 and ML-KEM broken and the group secret.
  * Inside the encryption the sender's hybrid Ed25519 + ML-DSA signature covers the outer header,
- * group, roster revision, sender, every recipient and their key IDs, and the content hash.
+ * group, roster revision, sender, every recipient and their key IDs, the content hash and (2.0.0)
+ * the conversation: whether the message went to everyone in the group, and who is @mentioned.
  *
  * Group members are read from {@link Protocol.Group#members}: fingerprint → base64 of
  * {@link Identity.Public#encode()}.
  */
 public final class SealedProtocol {
     private SealedProtocol(){}
-    static final String MAGIC="ENG5";
+    static final String MAGIC="ENG6",OLD_MAGIC="ENG5",INNER="Enigma/sealed/v3";
+    /** Stands in a message body for each @mention, in order; the readers' own member names are shown instead (as in Signal). */
+    public static final char MENTION='\uFFFC';
     public static final int MAX_RECIPIENTS=50,MAX_REFILL=KeyPools.REFILL;
     public static final long MAX_CONTENT=50L*1024*1024;
     static final int MAX_OUTER=256*1024,MAX_INNER=2*1024*1024,MAX_ENTRY=4096;
@@ -35,16 +38,20 @@ public final class SealedProtocol {
         public boolean reducedProtection(){return oneTime==null;}
     }
     public static final class Content {
-        final String name,mime;final byte[] body;final long ttlMillis;final boolean viewOnce;
-        public Content(String name,String mime,byte[] body,long ttlMillis,boolean viewOnce){this.name=name;this.mime=mime;this.body=body;this.ttlMillis=ttlMillis;this.viewOnce=viewOnce;}
+        final String name,mime;final byte[] body;final long ttlMillis;final boolean viewOnce,everyone;final List<String> mentions;
+        public Content(String name,String mime,byte[] body,long ttlMillis,boolean viewOnce){this(name,mime,body,ttlMillis,viewOnce,false,null);}
+        /** everyone: sent to the whole group (its group chat) rather than chosen people. mentions: fingerprints, in body order. */
+        public Content(String name,String mime,byte[] body,long ttlMillis,boolean viewOnce,boolean everyone,List<String> mentions){
+            this.name=name;this.mime=mime;this.body=body;this.ttlMillis=ttlMillis;this.viewOnce=viewOnce;this.everyone=everyone;this.mentions=mentions==null?Collections.emptyList():new ArrayList<>(mentions);
+        }
     }
     public static final class Opened {
-        public final String sender,messageId,name,mime;public final byte[] body;public final long createdAt,expiresAt;public final boolean viewOnce;
-        public final List<String> recipients;public final List<PreKey> refill;public final PreKey senderBackup;public final byte[] carrier;
+        public final String sender,messageId,name,mime;public final byte[] body;public final long createdAt,expiresAt;public final boolean viewOnce,everyone;
+        public final List<String> recipients,mentions;public final List<PreKey> refill;public final PreKey senderBackup;public final byte[] carrier;
         /** The one-time key this message used, or null when it used the backup key ("reduced protection"). */
         public final byte[] oneTimeId;
-        Opened(String sender,String messageId,String name,String mime,byte[] body,long createdAt,long expiresAt,boolean viewOnce,List<String> recipients,List<PreKey> refill,PreKey senderBackup,byte[] carrier,byte[] oneTimeId){
-            this.sender=sender;this.messageId=messageId;this.name=name;this.mime=mime;this.body=body;this.createdAt=createdAt;this.expiresAt=expiresAt;this.viewOnce=viewOnce;
+        Opened(String sender,String messageId,String name,String mime,byte[] body,long createdAt,long expiresAt,boolean viewOnce,boolean everyone,List<String> mentions,List<String> recipients,List<PreKey> refill,PreKey senderBackup,byte[] carrier,byte[] oneTimeId){
+            this.sender=sender;this.messageId=messageId;this.name=name;this.mime=mime;this.body=body;this.createdAt=createdAt;this.expiresAt=expiresAt;this.viewOnce=viewOnce;this.everyone=everyone;this.mentions=Collections.unmodifiableList(mentions);
             this.recipients=Collections.unmodifiableList(recipients);this.refill=Collections.unmodifiableList(refill);this.senderBackup=senderBackup;this.carrier=carrier;this.oneTimeId=oneTimeId;
         }
         public boolean reducedProtection(){return oneTimeId==null;}
@@ -69,6 +76,7 @@ public final class SealedProtocol {
             if(r.refill.size()>MAX_REFILL)throw new SecurityException("Too many refill keys");
             for(PreKey k:r.refill)if(!k.verify(me.publicKey,PreKey.ONE_TIME))throw new SecurityException("Refill keys must be your own");
         }
+        checkMentions(c.mentions,seen);
         String messageId=Protocol.b64(Arrays.copyOf(entropy.next32("message-id"),16));
         long created=System.currentTimeMillis(),expires=c.ttlMillis<=0?0:created+c.ttlMillis;
         byte[] contentKey=entropy.next32("content-key"),nonce=Arrays.copyOf(entropy.next32("content-nonce"),12);
@@ -87,10 +95,11 @@ public final class SealedProtocol {
             }
             byte[] outer=Packets.pack(o->{o.writeUTF(MAGIC);o.writeUTF(g.id);o.writeUTF(messageId);o.writeUTF(self);o.writeInt(entries.size());for(byte[] e:entries)Packets.blob(o,e);});
             byte[] inner=Packets.pack(o->{
-                o.writeUTF("Enigma/sealed/v2");o.writeUTF(g.id);o.writeLong(g.rosterRevision);o.writeUTF(messageId);o.writeUTF(self);Packets.blob(o,me.publicKey.encode());
+                o.writeUTF(INNER);o.writeUTF(g.id);o.writeLong(g.rosterRevision);o.writeUTF(messageId);o.writeUTF(self);Packets.blob(o,me.publicKey.encode());
                 o.writeLong(created);o.writeLong(expires);o.writeBoolean(c.viewOnce);o.writeUTF(c.name);o.writeUTF(c.mime);Packets.blob(o,sha256(c.body));
                 o.writeInt(to.size());for(Recipient r:to){o.writeUTF(r.identity.fingerprint());o.write(r.backup.id);o.write(r.oneTime==null?NO_KEY:r.oneTime.id);o.writeInt(r.refill.size());for(PreKey k:r.refill)k.write(o);}
                 myBackup.write(o);Packets.blob(o,carrier==null?new byte[0]:carrier);
+                o.writeBoolean(c.everyone);o.writeInt(c.mentions.size());for(String m:c.mentions)o.writeUTF(m);
             });
             byte[] signature=me.sign(signedPart(outer,inner));
             byte[] plain=Packets.pack(o->{Packets.blob(o,inner);Packets.blob(o,signature);Packets.blob(o,c.body);});
@@ -100,14 +109,16 @@ public final class SealedProtocol {
     }
 
     /** Send as text: the same package as pasteable base64 behind this prefix. */
-    public static final String TEXT_PREFIX="ENG5:";
+    public static final String TEXT_PREFIX="ENG6:",OLD_TEXT_PREFIX="ENG5:";
     public static String toText(byte[] packet){return TEXT_PREFIX+Protocol.b64(packet);}
-    public static byte[] fromText(String text){String wire=Packets.clean(text);if(!wire.startsWith(TEXT_PREFIX))throw new SecurityException("That is not an Enigma message.");return Protocol.un64(wire.substring(TEXT_PREFIX.length()));}
+    public static byte[] fromText(String text){String wire=Packets.clean(text);if(wire.startsWith(OLD_TEXT_PREFIX))throw new SecurityException(OLDER);if(!wire.startsWith(TEXT_PREFIX))throw new SecurityException("That is not an Enigma message.");return Protocol.un64(wire.substring(TEXT_PREFIX.length()));}
     /** The group a package belongs to, for routing before any key is touched. */
     public static String groupOf(byte[] packet)throws IOException{return outer(packet)[0];}
     /** The package's message ID, readable before decryption (to find an already-opened copy). */
     public static String idOf(byte[] packet)throws IOException{return outer(packet)[1];}
-    private static String[] outer(byte[] packet)throws IOException{DataInputStream in=Packets.input(Packets.blob(Packets.input(packet),MAX_OUTER));if(!MAGIC.equals(in.readUTF()))throw new IOException("Not an Enigma message");return new String[]{in.readUTF(),in.readUTF()};}
+    /** Shown for packages made by Enigma before 2.0.0, which this version cannot open. */
+    public static final String OLDER="This message was made by an older Enigma (before 2.0). Ask the sender to update to Enigma 2.0 and send it again.";
+    private static String[] outer(byte[] packet)throws IOException{DataInputStream in=Packets.input(Packets.blob(Packets.input(packet),MAX_OUTER));String magic=in.readUTF();if(OLD_MAGIC.equals(magic))throw new SecurityException(OLDER);if(!MAGIC.equals(magic))throw new IOException("Not an Enigma message");return new String[]{in.readUTF(),in.readUTF()};}
 
     // ---- receiving ----
     /**
@@ -118,7 +129,7 @@ public final class SealedProtocol {
         Protocol.live(g);String self=me.fingerprint();
         DataInputStream p=Packets.input(packet);byte[] outer=Packets.blob(p,MAX_OUTER);byte[] nonce=new byte[12];p.readFully(nonce);byte[] cipher=Packets.blob(p,(int)MAX_CONTENT+1024*1024);Packets.end(p);
         DataInputStream o=Packets.input(outer);
-        if(!MAGIC.equals(o.readUTF()))throw new SecurityException("Not an Enigma message");
+        String magic=o.readUTF();if(OLD_MAGIC.equals(magic))throw new SecurityException(OLDER);if(!MAGIC.equals(magic))throw new SecurityException("Not an Enigma message");
         String groupId=o.readUTF(),messageId=o.readUTF(),senderId=o.readUTF();
         if(!g.id.equals(groupId))throw new SecurityException("This message belongs to another group");
         if(senderId.equals(self))throw new SecurityException("This is your own message");
@@ -145,7 +156,7 @@ public final class SealedProtocol {
         DataInputStream pl=Packets.input(plain);byte[] inner=Packets.blob(pl,MAX_INNER),signature=Packets.blob(pl,Identity.SIGNATURE),body=Packets.blob(pl,(int)MAX_CONTENT);Packets.end(pl);
         if(!sender.verify(signedPart(outer,inner),signature))throw new SecurityException("Sender signature is invalid");
         DataInputStream in=Packets.input(inner);
-        if(!"Enigma/sealed/v2".equals(in.readUTF())||!groupId.equals(in.readUTF()))throw new SecurityException("Message header mismatch");
+        if(!INNER.equals(in.readUTF())||!groupId.equals(in.readUTF()))throw new SecurityException("Message header mismatch");
         long revision=in.readLong();
         if(!messageId.equals(in.readUTF())||!senderId.equals(in.readUTF())||!sender.equals(Identity.Public.decode(Packets.blob(in,Identity.PUBLIC))))throw new SecurityException("Message header mismatch");
         long created=in.readLong(),expires=in.readLong();boolean viewOnce=in.readBoolean();String name=in.readUTF(),mime=in.readUTF();
@@ -163,10 +174,13 @@ public final class SealedProtocol {
         }
         if(mine==null)throw new SecurityException("You are not in the signed recipient list");
         PreKey senderBackup=PreKey.read(in);if(!senderBackup.verify(sender,PreKey.BACKUP))throw new SecurityException("Sender backup key is invalid");
-        byte[] carrier=Packets.blob(in,JoinProtocol.MAX_CARRIER);Packets.end(in);
+        byte[] carrier=Packets.blob(in,JoinProtocol.MAX_CARRIER);
+        boolean everyone=in.readBoolean();int mentionCount=in.readInt();if(mentionCount<0||mentionCount>MAX_RECIPIENTS)throw new SecurityException("Too many mentions");
+        List<String> mentions=new ArrayList<>();for(int i=0;i<mentionCount;i++)mentions.add(in.readUTF());Packets.end(in);
+        checkMentions(mentions,new HashSet<>(recipients));
         if(revision<0)throw new SecurityException("Invalid roster revision");
         if(expires!=0&&System.currentTimeMillis()>expires)throw new SecurityException("This message has expired");
-        return new Opened(senderId,messageId,name,mime,body,created,expires,viewOnce,recipients,mine,senderBackup,carrier,usedOneTime);
+        return new Opened(senderId,messageId,name,mime,body,created,expires,viewOnce,everyone,mentions,recipients,mine,senderBackup,carrier,usedOneTime);
     }
     /** After an opened message is stored: delete its one-time key and keep the sender's new keys. */
     public static void accept(Protocol.Group g,KeyPools pools,Opened m){
@@ -175,6 +189,11 @@ public final class SealedProtocol {
     }
 
     // ---- helpers ----
+    /** Only people the message is addressed to can be mentioned (the same person may be mentioned more than once). */
+    private static void checkMentions(List<String> mentions,Set<String> recipients){
+        if(mentions.size()>MAX_RECIPIENTS)throw new SecurityException("Too many mentions");
+        for(String m:mentions)if(!recipients.contains(m))throw new SecurityException("Mentioned someone who does not receive this message");
+    }
     static Identity.Public member(Protocol.Group g,String fingerprint){
         String encoded=g.members.get(fingerprint);if(encoded==null||g.blocked.contains(fingerprint))return null;
         Identity.Public key=Identity.Public.decode(Protocol.un64(encoded));if(!key.fingerprint().equals(fingerprint))throw new SecurityException("Member key does not match its fingerprint");return key;

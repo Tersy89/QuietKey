@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import static org.junit.Assert.*;
 
-/** 0.7.0 ENG5 packages: X3DH one-time keys, multiple recipients, group binding and key pools. */
+/** ENG6 packages (ENG5 before 2.0.0): X3DH one-time keys, multiple recipients, group binding, key pools, group chat and mentions. */
 public final class SealedProtocolTest {
     private static final class Member {
         final Identity id;final KeyPools pools=new KeyPools();final String fp;
@@ -141,6 +141,30 @@ public final class SealedProtocolTest {
         byte[] packet=SealedProtocol.seal(group,a.id,a.pools.backup(a.id,entropy,now),to,new SealedProtocol.Content("beach.jpg","image/jpeg",new byte[]{1,2,3},0,true),new byte[]{9},entropy);
         assertEquals(group.id,SealedProtocol.groupOf(packet));
         SealedProtocol.Opened o=receive(b,packet);assertTrue(o.viewOnce);assertEquals("beach.jpg",o.name);assertEquals("image/jpeg",o.mime);assertArrayEquals(new byte[]{9},o.carrier);
+    }
+    private byte[] sendTo(Member from,boolean everyone,List<String> mentions,Member... to)throws Exception{
+        List<SealedProtocol.Recipient> list=new ArrayList<>();
+        for(Member m:to)list.add(new SealedProtocol.Recipient(m.id.publicKey,from.pools.theirBackup(m.fp),from.pools.take(m.fp),null));
+        return SealedProtocol.seal(group,from.id,from.pools.backup(from.id,entropy,now),list,new SealedProtocol.Content(Inbox.TEXT_NAME,Inbox.TEXT_MIME,("hi "+SealedProtocol.MENTION).getBytes(StandardCharsets.UTF_8),0,false,everyone,mentions),new byte[0],entropy);
+    }
+    /** 2.0.0: "sent to everyone" and the @mentions are inside the signed, encrypted part. */
+    @Test public void groupChatAndMentionsAreSignedAndCarried()throws Exception{
+        byte[] packet=sendTo(a,true,Collections.singletonList(c.fp),b,c,d);
+        for(Member m:new Member[]{b,c,d}){SealedProtocol.Opened o=receive(m,packet);assertTrue(o.everyone);assertEquals(Collections.singletonList(c.fp),o.mentions);assertEquals(Arrays.asList(b.fp,c.fp,d.fp),o.recipients);}
+        SealedProtocol.Opened direct=receive(b,sendTo(c,false,null,b));assertFalse(direct.everyone);assertTrue(direct.mentions.isEmpty());
+        byte[] tampered=sendTo(a,false,Collections.singletonList(b.fp),b);tampered[tampered.length-40]^=1;
+        assertThrows(Exception.class,()->SealedProtocol.open(group,b.id,b.pools,tampered));
+    }
+    @Test public void onlyRecipientsCanBeMentioned(){
+        SecurityException e=assertThrows(SecurityException.class,()->sendTo(a,false,Collections.singletonList(d.fp),b,c));
+        assertTrue(e.getMessage().contains("Mentioned"));
+        assertThrows(SecurityException.class,()->sendTo(a,false,Collections.singletonList(a.fp),b));
+    }
+    @Test public void packagesFromBefore2AreRefusedWithAnUpdateHint()throws Exception{
+        byte[] old=Packets.pack(o->Packets.blob(o,Packets.pack(i->{i.writeUTF("ENG5");i.writeUTF(group.id);i.writeUTF("id");})));
+        SecurityException e=assertThrows(SecurityException.class,()->SealedProtocol.groupOf(old));assertEquals(SealedProtocol.OLDER,e.getMessage());
+        assertEquals(SealedProtocol.OLDER,assertThrows(SecurityException.class,()->SealedProtocol.fromText("ENG5:AAAA")).getMessage());
+        assertTrue(SealedProtocol.toText(new byte[]{1}).startsWith("ENG6:"));
     }
     @Test public void keyPoolsSurviveVaultStorage()throws Exception{
         byte[] packet=send(a,"After restart",b);

@@ -20,7 +20,7 @@ import org.bouncycastle.crypto.signers.Ed25519Signer;
 /**
  * ERL1, the Enigma relay link: bounded frames over a pinned TLS connection, plus the shared
  * pieces both ends need (mailbox IDs, signed access lists, setup links). The relay only ever
- * carries opaque ENG5 packages; nothing here touches message encryption.
+ * carries opaque Enigma (ENG6) packages; nothing here touches message encryption.
  *
  * Frame: type (1 byte) + body length (4 bytes, big-endian) + body.
  */

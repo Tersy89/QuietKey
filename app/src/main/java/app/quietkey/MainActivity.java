@@ -51,18 +51,18 @@ public final class MainActivity extends FragmentActivity {
     private String restoredGroup;
     private final BroadcastReceiver screenLock=new BroadcastReceiver(){public void onReceive(Context c,Intent i){lockNow();}};
     private volatile boolean broken;
-    private LinearLayout root,body,nav;
+    private LinearLayout root,body,nav,chatBar,composer;
     private ScrollView scroll;
     private TextView progress,output;
     private EditText message;
     private Protocol.Group selected;
-    private String chatGroup,chatMember,sendDraft="",sendName,viewTitle,viewText,viewMime,incomingText;
+    private String chatGroup,chatKey,draftKey,sendName,viewTitle,viewText,viewMime,incomingText;
     private Uri sendUri,incomingUri;
     private Bitmap viewImage;
     private MessageRecord viewRecord;
     private String page="messages",ownId,pendingName,capturePurpose,manualAction,manualGroupId,pendingJoinExport,fileGroupId,fileRecipientId,fileAction;
     private boolean busy,foreground;
-    private long ttlMillis,fileTtlMillis,preparedExpiresAt;
+    private long ttlMillis,preparedExpiresAt;
     private final ArrayList<View> recipientActions=new ArrayList<>();
     private byte[] waitingDigest;
     private Runnable afterPermission;
@@ -87,8 +87,8 @@ public final class MainActivity extends FragmentActivity {
             pendingName=saved.getString("pendingName");capturePurpose=saved.getString("capturePurpose");
             manualAction=saved.getString("manualAction");manualGroupId=saved.getString("manualGroupId");
             fileAction=saved.getString("fileAction");fileGroupId=saved.getString("fileGroupId");fileRecipientId=saved.getString("fileRecipientId");
-            page=saved.getString("page","messages");chatGroup=saved.getString("chatGroup");chatMember=saved.getString("chatMember");restoredGroup=saved.getString("selectedGroupId");
-            ttlMillis=saved.getLong("ttlMillis",0);fileTtlMillis=saved.getLong("fileTtlMillis",0);
+            page=saved.getString("page","messages");chatGroup=saved.getString("chatGroup");chatKey=saved.getString("chatKey");restoredGroup=saved.getString("selectedGroupId");
+            ttlMillis=saved.getLong("ttlMillis",0);
         }
         capture=registerForActivityResult(new ActivityResultContracts.StartActivityForResult(),result->{
             returnedFromHandoff();
@@ -113,7 +113,7 @@ public final class MainActivity extends FragmentActivity {
         super.onSaveInstanceState(out);out.putString("pendingName",pendingName);out.putString("capturePurpose",capturePurpose);
         out.putString("manualAction",manualAction);out.putString("manualGroupId",manualGroupId);out.putString("page",page);
         out.putString("fileAction",fileAction);out.putString("fileGroupId",fileGroupId);out.putString("fileRecipientId",fileRecipientId);
-        out.putLong("ttlMillis",ttlMillis);out.putLong("fileTtlMillis",fileTtlMillis);out.putString("chatGroup",chatGroup);out.putString("chatMember",chatMember);if(selected!=null)out.putString("selectedGroupId",selected.id);
+        out.putLong("ttlMillis",ttlMillis);out.putString("chatGroup",chatGroup);out.putString("chatKey",chatKey);if(selected!=null)out.putString("selectedGroupId",selected.id);
     }
     private void shell() {
         root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setPadding(dp(20),dp(12),dp(20),dp(12));root.setBackgroundColor(BG);
@@ -123,26 +123,28 @@ public final class MainActivity extends FragmentActivity {
         LinearLayout brand=column();brand.addView(label("ENIGMA",22,WHITE));header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));
         header.addView(label("● LOCAL",10,GREEN));root.addView(header);
         progress=label("",11,MUTED);root.addView(progress);
+        chatBar=new LinearLayout(this);chatBar.setGravity(Gravity.CENTER_VERTICAL);chatBar.setPadding(0,dp(4),0,dp(8));chatBar.setVisibility(View.GONE);root.addView(chatBar);
         scroll=new ScrollView(this);scroll.setFillViewport(true);scroll.setClipToPadding(false);
         body=column();body.setPadding(0,dp(12),0,dp(18));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        composer=column();composer.setPadding(0,dp(6),0,0);composer.setVisibility(View.GONE);root.addView(composer);
         nav=new LinearLayout(this);nav.setPadding(0,dp(8),0,0);root.addView(nav);setContentView(root);
     }
     private void render() {
         if(isDestroyed())return;if(vault==null){lockScreen();return;}
-        body.removeAllViews();message=null;output=null;nav.removeAllViews();recipientActions.clear();if(!"viewer".equals(page))closeViewer();
+        body.removeAllViews();message=null;output=null;nav.removeAllViews();nav.setVisibility(View.VISIBLE);chatBar.removeAllViews();chatBar.setVisibility(View.GONE);composer.removeAllViews();composer.setVisibility(View.GONE);recipientActions.clear();if(!"viewer".equals(page))closeViewer();
         progress.setText("Working…");progress.setVisibility(busy?View.VISIBLE:View.GONE);
         if(!pinLock.configured()){pinSetup();return;}
         if(vault.legacy){upgrade();return;}
         if(!vault.setupCompleted||vault.identity==null){setup();return;}
-        String[] tabs={"messages","groups","identity"},names={"Messages","Groups","Device"};
+        String[] tabs={"messages","groups","identity"},names={"Chats","Groups","Device"};
         for(int i=0;i<tabs.length;i++){
             String tab=tabs[i];Button b=button(names[i],()->{page=tab;render();});b.setTextSize(12);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,0,0,0);
-            boolean active=tab.equals(page) || (tab.equals("messages") && (page.equals("chat") || page.equals("send") || page.equals("receive") || page.equals("viewer"))) || (tab.equals("groups") && (page.equals("members") || page.equals("group-details"))) || (tab.equals("identity") && page.equals("security"));
+            boolean active=tab.equals(page) || (tab.equals("messages") && (page.equals("chat") || page.equals("new-chat") || page.equals("receive") || page.equals("viewer"))) || (tab.equals("groups") && (page.equals("members") || page.equals("group-details"))) || (tab.equals("identity") && page.equals("security"));
             b.setTextColor(active?BG:MUTED);b.setBackground(shape(active?GREEN:CARD,12,0));
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(46),1);p.setMargins(dp(2),0,dp(2),0);nav.addView(b,p);
         }
-        switch(page){case "chat":chat();break;case "send":send();break;case "receive":receive();break;case "viewer":viewer();break;case "groups":groups();break;case "members":memberList();break;case "group-details":groupDetails();break;case "security":securitySettings();break;case "identity":identity();break;default:page="messages";messages();}
-        scroll.post(()->scroll.scrollTo(0,0));
+        switch(page){case "chat":chat();break;case "new-chat":newChatPage();break;case "receive":receive();break;case "viewer":viewer();break;case "groups":groups();break;case "members":memberList();break;case "group-details":groupDetails();break;case "security":securitySettings();break;case "identity":identity();break;default:page="messages";messages();}
+        if("chat".equals(page))scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));else scroll.post(()->scroll.scrollTo(0,0));
     }
     private void setup() {
         title("Set up your device");note("Name your device, then move its camera for five seconds. No video is saved.");
@@ -212,7 +214,7 @@ public final class MainActivity extends FragmentActivity {
             body.addView(primary("Invite new recipient",()->inviteInstructions(g)));
         }
         body.addView(button("Manage members ("+g.members.size()+")",()->{page="members";render();}));
-        body.addView(button("Send a message",()->openSend(g,null)));
+        body.addView(button("Open group chat",()->openChat(g,Inbox.EVERYONE)));
         body.addView(button("Rename this group",()->editName("Group name",g.name,60,value->work(()->{g.name=value;persist();return true;},ok->render()))));
         body.addView(button("Remove group from this device",()->deleteGroup(g)));
     }
@@ -384,147 +386,346 @@ public final class MainActivity extends FragmentActivity {
         for(String id:new ArrayList<>(g.members.keySet())){
             LinearLayout card=card();card.addView(label(memberName(g,id)+(id.equals(g.owner)?" · owner":" · "+g.memberStatus.getOrDefault(id,"Member")),18,WHITE));card.addView(label(pretty(id),12,MUTED));
             if(!id.equals(ownId)){
+                if(SealedProtocol.member(g,id)!=null)card.addView(button("Message "+memberName(g,id),()->openChat(g,id)));
                 card.addView(button("Name this member",()->editName("Member name",g.memberNames.getOrDefault(id,""),40,value->work(()->{g.memberNames.put(id,value);persist();return true;},ok->render()))));
                 if(!id.equals(g.owner))card.addView(button("Remove local trust",()->transientDialog=new AlertDialog.Builder(this).setTitle("Remove local trust?").setMessage("This device will stop accepting this member's signatures and offering them as a recipient. Their existing group key is not revoked. Create a new group to replace a shared group secret.").setNegativeButton("Cancel",null).setPositiveButton("Remove",(d,w)->work(()->{JoiningFlow.cancel(g.id,id,vault.pendingInvites,vault.invitationCache);g.members.remove(id);g.memberNames.remove(id);g.memberStatus.remove(id);g.blocked.add(id);if(isOwner(g))JoinProtocol.signRoster(g,vault.identity,vault.pools,entropy,Collections.emptyMap());pruneKeys();persist();return true;},ok->{chooseDefaultRecipient();render();})).show()));
             }body.addView(card);
         }
     }
-    private void selectors() {
-        if(selected==null)return;
-        body.addView(label("2 · GROUP",10,GREEN));
+    // ---- Chats (2.0.0): each group's group chat, plus direct and small chats. Every route (Signal, email, file, text) lands in the same thread. ----
+    private static final String SIGNAL="org.thoughtcrime.securesms";
+    private static final int[][] AVATARS={{0xff1d4e43,0xff9fe1cb},{0xff3c3489,0xffcecbf6},{0xff633806,0xfffac775},{0xff712b13,0xfff5c4b3},{0xff0c447c,0xffb5d4f4}};
+    /** Readable typed messages shown in bubbles; memory only, cleared on lock. */
+    private final HashMap<String,String> texts=new HashMap<>();
+    /** Small photo previews for bubbles; memory only, cleared on lock. */
+    private final LinkedHashMap<String,Bitmap> thumbs=new LinkedHashMap<>();
+    private final ExecutorService thumbWorker=Executors.newSingleThreadExecutor();
+    private android.text.SpannableStringBuilder draft=new android.text.SpannableStringBuilder();
+
+    private void newChat(){if(vault.groups.isEmpty())return;if(selected==null)selected=vault.groups.get(0);recipients.clear();page="new-chat";render();}
+    private void openChat(Protocol.Group g,String key){chatGroup=g.id;chatKey=key;selected=g;if(!key.equals(draftKey)){draft=new android.text.SpannableStringBuilder();sendUri=null;sendName=null;draftKey=key;}page="chat";render();}
+    private void newChatPage(){
+        body.addView(button("Back to chats",()->{page="messages";render();}));title("New chat");
+        if(selected==null){page="messages";messages();return;}
+        body.addView(label("GROUP",10,GREEN));
         Spinner groups=new Spinner(this);List<String> names=new ArrayList<>();for(Protocol.Group g:vault.groups)names.add(g.name);
         groups.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names));groups.setSelection(vault.groups.indexOf(selected));
-        groups.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(selected!=vault.groups.get(pos)){selected=vault.groups.get(pos);chooseDefaultRecipient();render();}}});body.addView(groups);
-        body.addView(label("3 · TO (ONE OR MORE)",10,GREEN));
-        recipients.removeIf(id->id.equals(ownId)||!selected.members.containsKey(id));int others=0;
-        for(String id:selected.members.keySet()){if(id.equals(ownId))continue;others++;
-            CheckBox box=new CheckBox(this);box.setText(memberName(selected,id)+" · "+id.substring(0,8));box.setTextColor(WHITE);box.setTextSize(16);box.setChecked(recipients.contains(id));
+        groups.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(selected!=vault.groups.get(pos)){selected=vault.groups.get(pos);recipients.clear();render();}}});body.addView(groups);
+        Protocol.Group g=selected;
+        body.addView(primary("Group chat: everyone in "+g.name,()->openChat(g,Inbox.EVERYONE)));
+        note("Goes to every member of "+g.name+". Everyone sees the same thread.");
+        body.addView(label("OR CHOOSE PEOPLE",10,GREEN));
+        recipients.removeIf(id->id.equals(ownId)||SealedProtocol.member(g,id)==null);int others=0;
+        for(String id:g.members.keySet()){if(id.equals(ownId)||SealedProtocol.member(g,id)==null)continue;others++;
+            CheckBox box=new CheckBox(this);box.setText(memberName(g,id));box.setTextColor(WHITE);box.setTextSize(16);box.setChecked(recipients.contains(id));
             box.setOnCheckedChangeListener((v,on)->{if(on)recipients.add(id);else recipients.remove(id);refreshSendActions();});body.addView(box);}
-        if(others==0)note("No one else is in this group yet. Invite someone from Groups first.");
+        if(others==0){note("No one else is in this group yet. Invite someone from Groups first.");return;}
+        body.addView(recipientButton("Start chat",()->openChat(g,Inbox.key(recipients,false))));
+        note("One person makes a direct chat only the two of you see. Several make a small chat with just them.");
     }
-    // ---- Messages: chats like a messenger. Send = message or file → group → person; Receive = open the file (or pasted text) and Enigma finds the group and sender. ----
     private void messages() {
-        title("Messages");
+        LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);TextView t=label("Chats",27,WHITE);t.setTypeface(null,Typeface.BOLD);head.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+        if(!vault.groups.isEmpty()){head.addView(pill("Open received",()->{page="receive";render();}));head.addView(pill("New chat",this::newChat));}
+        body.addView(head);
         if(vault.groups.isEmpty()){note("Create or join a group to start.");body.addView(primary("Set up a group",()->{page="groups";render();}));return;}
-        body.addView(row(primary("Send",()->openSend(null,null)),button("Receive",()->{page="receive";render();})));
-        int shown=0;
-        for(Inbox.Chat c:Inbox.chats(vault.history)){Protocol.Group g=group(c.group);if(g==null)continue;shown++;MessageRecord last=c.last();
-            LinearLayout card=card();card.addView(label(memberName(g,c.member),18,WHITE));card.addView(label((last.outgoing?"You: ":"")+Inbox.label(last),14,MUTED));card.addView(label(g.name+" · "+when(last.createdAt),11,MUTED));
-            card.setClickable(true);card.setOnClickListener(v->{chatGroup=c.group;chatMember=c.member;page="chat";render();});body.addView(card);}
-        if(shown==0)note("No messages yet. Tap Send to encrypt a message or file for someone in one of your groups. Tap Receive to open one you were sent.");
-        else note("Messages are kept encrypted inside Enigma: the latest 200 items / 150 MB.");
+        List<Inbox.Chat> chats=Inbox.chats(vault.history,ownId);
+        body.addView(label("GROUP CHATS",10,GREEN));
+        List<Protocol.Group> ordered=new ArrayList<>(vault.groups);ordered.sort((a,b)->Long.compare(lastTime(chats,b.id),lastTime(chats,a.id)));
+        for(Protocol.Group g:ordered)body.addView(chatRow(g,Inbox.EVERYONE,find(chats,g.id,Inbox.EVERYONE)));
+        body.addView(label("DIRECT AND SMALL CHATS",10,GREEN));int shown=0;
+        for(Inbox.Chat c:chats){if(c.everyone)continue;Protocol.Group g=group(c.group);if(g==null)continue;body.addView(chatRow(g,c.key,c));shown++;}
+        if(shown==0)note("None yet. Tap New chat, or Message on a member in Groups.");
+        note("Messages are kept encrypted inside Enigma: the latest 200 items / 150 MB. Tap Open received for a file or text someone sent you; tapping an .enigma file in Signal or email opens it here too.");
     }
-    private void chat(){
-        Protocol.Group g=group(chatGroup);if(g==null||chatMember==null){page="messages";messages();return;}String who=chatMember;
-        body.addView(button("Back to messages",()->{page="messages";render();}));title(memberName(g,who));note(g.name);
-        boolean member=g.members.containsKey(who)&&!who.equals(ownId);
-        body.addView(row(primary("Send",()->openSend(g,member?who:null)),button("Receive",()->{page="receive";render();})));
-        List<MessageRecord> items=Inbox.thread(vault.history,g.id,who);for(MessageRecord r:items)body.addView(bubble(r));
-        if(items.isEmpty())note("Nothing here yet.");else note("Tap a message to open it. Sent means encrypted here; Enigma cannot confirm another app delivered it.");
+    private static Inbox.Chat find(List<Inbox.Chat> chats,String group,String key){for(Inbox.Chat c:chats)if(c.group.equals(group)&&c.key.equals(key))return c;return null;}
+    private static long lastTime(List<Inbox.Chat> chats,String group){Inbox.Chat c=find(chats,group,Inbox.EVERYONE);return c==null?0:c.last().createdAt;}
+    private View chatRow(Protocol.Group g,String key,Inbox.Chat c){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(8),0,dp(8));
+        row.addView(avatar(g,key,44));
+        LinearLayout col=column();LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name=tight(label(chatName(g,key),17,WHITE));name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);top.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        if(c!=null)top.addView(tight(label(shortWhen(c.last().createdAt),11,MUTED)));col.addView(top);
+        boolean mentioned=c!=null&&Inbox.mentions(c.last(),ownId);
+        TextView preview=tight(label(c==null?"No messages yet":preview(g,key,c.last()),14,mentioned?GREEN:MUTED));preview.setSingleLine(true);preview.setEllipsize(android.text.TextUtils.TruncateAt.END);col.addView(preview);
+        col.addView(tight(label(chatSubtitle(g,key),11,MUTED)));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(12),0,0,0);row.addView(col,p);
+        row.setClickable(true);row.setContentDescription(chatName(g,key));row.setOnClickListener(v->openChat(g,key));return row;
     }
-    private View bubble(MessageRecord r){
-        LinearLayout b=column();b.setPadding(dp(14),dp(10),dp(14),dp(10));b.setBackground(shape(r.outgoing?0xff12372f:CARD,16,LINE));
-        b.addView(label(Inbox.label(r),16,WHITE));b.addView(label((r.outgoing?"Sent ":"Received ")+when(r.createdAt)+(r.expiresAt>0?"\n"+expiryLabel(r.expiresAt):""),11,MUTED));
-        if(expired(r))b.setAlpha(.5f);else{b.setClickable(true);b.setOnClickListener(v->openHistory(r));}
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.gravity=r.outgoing?Gravity.END:Gravity.START;p.setMargins(r.outgoing?dp(48):0,dp(6),r.outgoing?0:dp(48),dp(6));b.setLayoutParams(p);b.setMinimumWidth(dp(150));return b;
+    private String chatName(Protocol.Group g,String key){if(Inbox.EVERYONE.equals(key))return g.name;List<String> names=new ArrayList<>();for(String id:Inbox.people(key))names.add(memberName(g,id));return String.join(", ",names);}
+    private String chatSubtitle(Protocol.Group g,String key){
+        if(Inbox.EVERYONE.equals(key))return "Group chat · everyone · "+g.members.size()+" members";
+        int n=Inbox.people(key).size();return (n==1?"Direct · only you two":n+1+" people")+" · "+g.name;
     }
+    private TextView avatar(Protocol.Group g,String key,int size){
+        boolean group=Inbox.EVERYONE.equals(key);List<String> people=Inbox.people(key);String seed=group?g.id:key;int[] c=AVATARS[Math.abs(seed.hashCode()%AVATARS.length)];
+        String text=group?initial(g.name):people.size()==1?initial(memberName(g,people.get(0))):"+"+people.size();
+        TextView a=new TextView(this);a.setText(text);a.setTextColor(c[1]);a.setTextSize(size>36?16:13);a.setGravity(Gravity.CENTER);a.setTypeface(null,Typeface.BOLD);
+        a.setBackground(shape(c[0],group?12:size/2,0));a.setLayoutParams(new LinearLayout.LayoutParams(dp(size),dp(size)));a.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);return a;
+    }
+    private static String initial(String name){String s=name.trim();return s.isEmpty()?"?":s.substring(0,s.offsetByCodePoints(0,1)).toUpperCase(Locale.ROOT);}
+    private String preview(Protocol.Group g,String key,MessageRecord r){
+        String who=r.outgoing?"You: ":Inbox.people(key).size()==1?"":memberName(g,r.sender)+": ";
+        if(r.kind.equals("once"))return who+"View-once message";
+        String text=shownText(g,r);if(text!=null)return who+text.replace('\n',' ');
+        return who+(Inbox.preview(r.mime,r.name,0)==Inbox.IMAGE?"Photo · ":"File · ")+r.name;
+    }
+    /** The readable text of a typed message with its @mentions, or null for files, view-once and long messages. */
+    private String shownText(Protocol.Group g,MessageRecord r){String body=typedBody(r);return body==null?null:Inbox.show(body,r.mentions,fp->fp.equals(ownId)?"You":memberName(g,fp)).text;}
+    private String typedBody(MessageRecord r){
+        if(!r.kind.equals("file")||!Inbox.typed(r.name,r.mime))return null;String cached=texts.get(r.payload);if(cached!=null)return cached;
+        try{File f=new File(plainDirectory(),r.payload);if(f.length()>64*1024+28)return null;byte[] b=readPlain(vault,r.payload);try{String s=new String(b,java.nio.charset.StandardCharsets.UTF_8);texts.put(r.payload,s);return s;}finally{Arrays.fill(b,(byte)0);}}
+        catch(Exception e){return null;}
+    }
+    private String shortWhen(long time){
+        Calendar now=Calendar.getInstance(),then=Calendar.getInstance();then.setTimeInMillis(time);
+        if(now.get(Calendar.YEAR)==then.get(Calendar.YEAR)&&now.get(Calendar.DAY_OF_YEAR)==then.get(Calendar.DAY_OF_YEAR))return DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(time));
+        return DateFormat.getDateInstance(DateFormat.SHORT).format(new Date(time));
+    }
+    private String dayLabel(long time){
+        Calendar day=Calendar.getInstance();day.setTimeInMillis(time);Calendar today=Calendar.getInstance();
+        if(today.get(Calendar.YEAR)==day.get(Calendar.YEAR)&&today.get(Calendar.DAY_OF_YEAR)==day.get(Calendar.DAY_OF_YEAR))return "Today";
+        today.add(Calendar.DAY_OF_YEAR,-1);if(today.get(Calendar.YEAR)==day.get(Calendar.YEAR)&&today.get(Calendar.DAY_OF_YEAR)==day.get(Calendar.DAY_OF_YEAR))return "Yesterday";
+        return DateFormat.getDateInstance(DateFormat.MEDIUM).format(new Date(time));
+    }
+    private static long dayOf(long time){Calendar c=Calendar.getInstance();c.setTimeInMillis(time);return c.get(Calendar.YEAR)*1000L+c.get(Calendar.DAY_OF_YEAR);}
     private boolean expired(MessageRecord r){Protocol.Group g=group(r.group);long now=System.currentTimeMillis();return g==null||now>=g.expires||(r.expiresAt>0&&now>=r.expiresAt);}
     private String when(long time){return DateFormat.getDateTimeInstance(DateFormat.SHORT,DateFormat.SHORT).format(new Date(time));}
-    private void openSend(Protocol.Group g,String to){if(g!=null)selected=g;if(selected==null&&!vault.groups.isEmpty())selected=vault.groups.get(0);recipients.clear();if(to!=null)recipients.add(to);viewOnce=false;sendUri=null;sendName=null;sendDraft="";page="send";render();}
-    private void send(){
-        body.addView(button("Back to messages",()->{page="messages";render();}));title("Send");
-        if(selected==null){body.addView(primary("Set up a group",()->{page="groups";render();}));return;}
-        body.addView(label("1 · MESSAGE OR FILE",10,GREEN));
-        if(sendUri==null){
-            message=editor("Type your message…",true);message.setText(sendDraft);
-            message.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence t,int a,int b,int c){}public void onTextChanged(CharSequence t,int a,int b,int c){}public void afterTextChanged(android.text.Editable e){sendDraft=e.toString();}});
-            body.addView(message,new LinearLayout.LayoutParams(-1,dp(140)));body.addView(button("Or choose a file or photo",()->pickFile("attach")));
-        }else{LinearLayout card=card();card.addView(label("FILE",10,GREEN));card.addView(label(sendName,16,WHITE));card.addView(button("Remove file",()->{sendUri=null;sendName=null;render();}));body.addView(card);}
-        selectors();ttlSelector();
-        CheckBox once=new CheckBox(this);once.setText("View once: not kept after it is read");once.setTextColor(WHITE);once.setChecked(viewOnce);once.setOnCheckedChangeListener((v,on)->viewOnce=on);body.addView(once);
-        body.addView(recipientButton("Encrypt & share",this::encryptAndShare));
-        if(sendUri==null)body.addView(recipientButton("Send as text instead",this::sendAsText,false));
-        note("Encrypt & share makes a .enigma file only the people you chose can open. Send it with any app (WhatsApp, email) or copy it over USB. Send as text instead gives a block of text to paste into a chat.");
+    /** Who a message typed in this conversation goes to: every current member, or exactly its people. */
+    private List<String> audience(Protocol.Group g,String key){
+        List<String> out=new ArrayList<>();
+        if(Inbox.EVERYONE.equals(key)){for(String id:g.members.keySet())if(!id.equals(ownId)&&SealedProtocol.member(g,id)!=null)out.add(id);}
+        else out.addAll(Inbox.people(key));
+        return out;
+    }
+    private void chat(){
+        Protocol.Group g=group(chatGroup);if(g==null||chatKey==null||chatKey.isEmpty()){page="messages";messages();return;}String key=chatKey;
+        nav.setVisibility(View.GONE);chatBar.setVisibility(View.VISIBLE);
+        Button back=iconButton("←","Back to chats",()->{page="messages";render();});chatBar.addView(back);
+        chatBar.addView(avatar(g,key,34));
+        LinearLayout who=column();who.setPadding(dp(10),0,0,0);TextView name=tight(label(chatName(g,key),17,WHITE));name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);who.addView(name);who.addView(tight(label(chatSubtitle(g,key),11,MUTED)));
+        chatBar.addView(who,new LinearLayout.LayoutParams(0,-2,1));
+        chatBar.addView(iconButton(ttlMillis>0||viewOnce?"⏱•":"⏱","Disappearing and view-once options",this::messageOptions));
+        List<MessageRecord> items=Inbox.thread(vault.history,g.id,key,ownId);
+        if(items.isEmpty()){TextView hint=label(Inbox.EVERYONE.equals(key)?"Messages here go to everyone in "+g.name+".":"Messages here go only to "+chatName(g,key)+".",13,MUTED);hint.setGravity(Gravity.CENTER);body.addView(hint);}
+        long day=-1;for(MessageRecord r:items){long d=dayOf(r.createdAt);if(d!=day){day=d;TextView sep=label(dayLabel(r.createdAt),11,MUTED);sep.setGravity(Gravity.CENTER);sep.setPadding(dp(10),dp(2),dp(10),dp(2));sep.setBackground(shape(CARD,8,0));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.gravity=Gravity.CENTER_HORIZONTAL;p.setMargins(0,dp(10),0,dp(4));body.addView(sep,p);}body.addView(bubble(g,key,r));}
+        List<String> gone=new ArrayList<>();for(String id:Inbox.people(key))if(SealedProtocol.member(g,id)==null)gone.add(memberName(g,id));
+        if(!gone.isEmpty()){note(String.join(", ",gone)+(gone.size()==1?" is":" are")+" no longer in "+g.name+". You can read this chat but not send to it.");return;}
+        if(audience(g,key).isEmpty()){note("No one else is in "+g.name+" yet. Invite someone from Groups first.");return;}
+        composer(g,key);
+    }
+    private View bubble(Protocol.Group g,String key,MessageRecord r){
+        boolean mine=r.outgoing,mentioned=!mine&&Inbox.mentions(r,ownId);
+        LinearLayout b=column();b.setPadding(dp(12),dp(7),dp(12),dp(6));
+        GradientDrawable bg=shape(mine?0xff12372f:CARD,18,mine?0:(mentioned?GREEN:LINE));float big=dp(18),small=dp(5);bg.setCornerRadii(mine?new float[]{big,big,big,big,small,small,big,big}:new float[]{big,big,big,big,big,big,small,small});b.setBackground(bg);
+        if(!mine&&Inbox.people(key).size()!=1){int[] c=AVATARS[Math.abs(r.sender.hashCode()%AVATARS.length)];b.addView(tight(label(memberName(g,r.sender),12,c[1])));}
+        String body=r.kind.equals("once")?null:typedBody(r);
+        if(r.kind.equals("once"))b.addView(tight(label("👁 View-once message",15,WHITE)));
+        else if(body!=null){
+            Inbox.Shown shown=Inbox.show(body,r.mentions,fp->fp.equals(ownId)?"You":memberName(g,fp));android.text.SpannableString s=new android.text.SpannableString(shown.text);
+            for(int[] range:shown.ranges){s.setSpan(new android.text.style.ForegroundColorSpan(GREEN),range[0],range[1],android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);s.setSpan(new android.text.style.BackgroundColorSpan(0xff0b4a3d),range[0],range[1],android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);}
+            TextView text=tight(label("",16,WHITE));text.setText(s);b.addView(text);
+        }else if(Inbox.preview(r.mime,r.name,0)==Inbox.IMAGE&&!expired(r)){
+            ImageView image=new ImageView(this);image.setTag(r.payload);image.setScaleType(ImageView.ScaleType.CENTER_CROP);image.setBackground(shape(0xff0b2a23,12,0));image.setClipToOutline(true);image.setContentDescription("Photo "+r.name);
+            b.addView(image,new LinearLayout.LayoutParams(dp(220),dp(165)));thumbnail(image,r);b.addView(tight(label(r.name,12,MUTED)));
+        }else{LinearLayout file=new LinearLayout(this);file.setGravity(Gravity.CENTER_VERTICAL);file.setPadding(dp(8),dp(8),dp(10),dp(8));file.setBackground(shape(mine?0xff0b2a23:BG,12,0));
+            file.addView(tight(label("📄",20,GREEN)));TextView fn=tight(label(Inbox.typed(r.name,r.mime)?"Long message · tap to read":r.name,15,WHITE));fn.setPadding(dp(8),0,0,0);file.addView(fn);b.addView(file);}
+        StringBuilder meta=new StringBuilder(DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(r.createdAt)));
+        if(r.expiresAt>0)meta.insert(0,"⏱ ");
+        if(mine)meta.append("  ").append(routeMark(r.route));
+        if(r.reduced)meta.append("  ⚠");
+        TextView m=tight(label(meta.toString(),11,MUTED));m.setGravity(Gravity.END);b.addView(m,new LinearLayout.LayoutParams(-1,-2));
+        if(expired(r))b.setAlpha(.5f);else{b.setClickable(true);b.setOnClickListener(v->openHistory(r));if(mine)b.setOnLongClickListener(v->{shareHistory(r);return true;});}
+        b.setContentDescription((mine?"You":memberName(g,r.sender))+": "+(body!=null?shownText(g,r):r.kind.equals("once")?"view-once message":r.name)+(mine?", "+routeWords(r.route):""));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.gravity=mine?Gravity.END:Gravity.START;p.setMargins(mine?dp(56):0,dp(3),mine?0:dp(56),dp(3));b.setLayoutParams(p);b.setMinimumWidth(dp(96));return b;
+    }
+    /** Honest status: Enigma can't see past a hand-over to another app, so no delivered or read ticks here (those need the planned relay). */
+    private static String routeMark(String route){
+        switch(route){case MessageRecord.ROUTE_SIGNAL:return "↗ Signal";case MessageRecord.ROUTE_EMAIL:return "↗ email";case MessageRecord.ROUTE_TEXT:return "↗ text";default:return "↗ shared";}
+    }
+    private static String routeWords(String route){
+        switch(route){case MessageRecord.ROUTE_SIGNAL:return "handed to Signal";case MessageRecord.ROUTE_EMAIL:return "handed to email";case MessageRecord.ROUTE_TEXT:return "shared as text";default:return "shared to another app";}
+    }
+    private void thumbnail(ImageView view,MessageRecord r){
+        Bitmap cached=thumbs.get(r.payload);if(cached!=null){view.setImageBitmap(cached);return;}
+        Vault v=vault;int generation=session;String name=r.payload;
+        thumbWorker.execute(()->{Bitmap made=null;try{byte[] content=readPlain(v,name);try{made=decodeThumb(content);}finally{Arrays.fill(content,(byte)0);}}catch(Exception ignored){}
+            Bitmap result=made;if(result==null)return;
+            ui.post(()->{if(generation!=session||vault!=v||isDestroyed()){result.recycle();return;}thumbs.put(name,result);if(name.equals(view.getTag()))view.setImageBitmap(result);});});
+    }
+    private static Bitmap decodeThumb(byte[] content){
+        BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(content,0,content.length,bounds);if(bounds.outWidth<=0||bounds.outHeight<=0)return null;
+        int sample=1;while(Math.max(bounds.outWidth,bounds.outHeight)/sample>640)sample*=2;BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=sample;return BitmapFactory.decodeByteArray(content,0,content.length,o);
+    }
+    private void composer(Protocol.Group g,String key){
+        composer.setVisibility(View.VISIBLE);
+        if(sendUri!=null){LinearLayout chip=new LinearLayout(this);chip.setGravity(Gravity.CENTER_VERTICAL);TextView n=tight(label("📎 "+sendName,14,WHITE));n.setSingleLine(true);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);chip.addView(n,new LinearLayout.LayoutParams(0,-2,1));chip.addView(pill("Remove",()->{sendUri=null;sendName=null;render();}));composer.addView(chip);}
+        if(ttlMillis>0||viewOnce)composer.addView(tight(label(optionsText(),12,GREEN)));
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.BOTTOM);
+        row.addView(iconButton("+","Attach a file or photo",()->pickFile("attach")));
+        EditText e=editor("Message",true);e.setGravity(Gravity.CENTER_VERTICAL);e.setMaxLines(5);e.setPadding(dp(14),dp(10),dp(14),dp(10));e.setBackground(shape(CARD,22,LINE));e.setText(draft);e.setSelection(e.length());e.setContentDescription("Message to "+chatName(g,key));
+        boolean mentionable=audience(g,key).size()>1;
+        e.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence t,int a,int b,int c){}
+            public void onTextChanged(CharSequence t,int start,int before,int count){if(mentionable&&count==1&&before==0&&t.charAt(start)=='@')ui.post(()->pickMention(g,key,e,start));}
+            public void afterTextChanged(android.text.Editable s){draft=new android.text.SpannableStringBuilder(s);}});
+        LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(0,-2,1);ep.setMargins(dp(6),0,dp(6),0);row.addView(e,ep);message=e;
+        Button send=iconButton("➤","Send",()->sendMessage(null));send.setTextColor(BG);send.setBackground(shape(GREEN,22,0));
+        send.setOnLongClickListener(v->{chooseRoute("Send this message by",true,this::sendMessage);return true;});row.addView(send);
+        composer.addView(row);
+        TextView hint=tight(label(routeHint(g,key),11,MUTED));hint.setGravity(Gravity.CENTER);composer.addView(hint,new LinearLayout.LayoutParams(-1,-2));
+    }
+    private String routeHint(Protocol.Group g,String key){String r=vault.routes.get(g.id+"\n"+key);return r==null?"Long-press send to choose Signal, email or another app":"Sends by "+routeName(r)+" · long-press send to change";}
+    private static String routeName(String route){switch(route){case MessageRecord.ROUTE_SIGNAL:return "Signal";case MessageRecord.ROUTE_EMAIL:return "email";case MessageRecord.ROUTE_TEXT:return "text";default:return "share sheet";}}
+    private String optionsText(){String s=ttlMillis>0?"Disappears "+ttlLabel(ttlMillis)+" after sending":"";if(viewOnce)s+=(s.isEmpty()?"":" · ")+"View once";return s;}
+    private static final long[] TTL_VALUES={0,300000,3600000,86400000,604800000,2592000000L};
+    private static final String[] TTL_LABELS={"Off","5 minutes","1 hour","24 hours","7 days","30 days"};
+    private static String ttlLabel(long ttl){for(int i=0;i<TTL_VALUES.length;i++)if(TTL_VALUES[i]==ttl)return TTL_LABELS[i];return "later";}
+    private void messageOptions(){
+        LinearLayout view=column();view.setPadding(dp(20),dp(4),dp(20),0);view.addView(label("DISAPPEARING MESSAGES",10,GREEN));
+        Spinner ttl=new Spinner(this);ttl.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,TTL_LABELS));int current=0;for(int i=0;i<TTL_VALUES.length;i++)if(TTL_VALUES[i]==ttlMillis)current=i;ttl.setSelection(current);view.addView(ttl);
+        view.addView(label("Expiry stops Enigma opening the message after that time. It can't erase a copy someone already saved.",13,MUTED));
+        CheckBox once=new CheckBox(this);once.setText("View once: not kept after it is read");once.setChecked(viewOnce);view.addView(once);
+        transientDialog=new AlertDialog.Builder(this).setTitle("Message options").setView(view).setNegativeButton("Cancel",null).setPositiveButton("Done",(d,w)->{ttlMillis=TTL_VALUES[ttl.getSelectedItemPosition()];viewOnce=once.isChecked();render();}).show();
+    }
+    private void pickMention(Protocol.Group g,String key,EditText e,int at){
+        if(message!=e)return;ArrayList<String[]> options=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
+        for(String id:audience(g,key)){String name=memberName(g,id);options.add(new String[]{name,""});actions.add(()->{
+            android.text.Editable ed=e.getText();if(at>=ed.length()||ed.charAt(at)!='@')return;String label="@"+name;
+            ed.replace(at,at+1,label+" ");ed.setSpan(new android.text.Annotation("mention",id),at,at+label.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            ed.setSpan(new android.text.style.ForegroundColorSpan(GREEN),at,at+label.length(),android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);e.setSelection(Math.min(ed.length(),at+label.length()+1));e.requestFocus();});}
+        choices("Mention",options,actions);
+    }
+    /** How to hand a sealed message over. Relay delivery is planned (stages R2/R3) and not offered yet. */
+    private interface RouteAction{void run(String route);}
+    private boolean signalInstalled(){try{getPackageManager().getPackageInfo(SIGNAL,0);return true;}catch(Exception e){return false;}}
+    private boolean emailAvailable(){return !getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:")),0).isEmpty();}
+    private void chooseRoute(String heading,boolean rememberable,RouteAction action){
+        ScrollView scroll=new ScrollView(this);LinearLayout list=column();list.setPadding(dp(20),dp(4),dp(20),dp(4));scroll.addView(list);
+        CheckBox remember=new CheckBox(this);remember.setText("Remember for this chat");remember.setChecked(true);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(heading).setView(scroll).setNegativeButton("Cancel",null).create();
+        String[][] routes={{MessageRecord.ROUTE_SIGNAL,"Signal","Opens Signal with the .enigma file; you pick the chat."},{MessageRecord.ROUTE_EMAIL,"Email","Attaches the .enigma file to a new email."},{MessageRecord.ROUTE_SHARE,"Other app or file","Android's share sheet: WhatsApp, Files, USB and more."},{MessageRecord.ROUTE_TEXT,"Copy as text","A block of text to paste into any chat. Not for files."}};
+        boolean first=true;
+        for(String[] r:routes){
+            if(r[0].equals(MessageRecord.ROUTE_SIGNAL)&&!signalInstalled())continue;if(r[0].equals(MessageRecord.ROUTE_EMAIL)&&!emailAvailable())continue;if(r[0].equals(MessageRecord.ROUTE_TEXT)&&sendUri!=null&&rememberable)continue;
+            Runnable chosen=()->{dialog.dismiss();if(rememberable&&remember.isChecked()&&vault!=null&&chatGroup!=null&&chatKey!=null)vault.routes.put(chatGroup+"\n"+chatKey,r[0]);action.run(r[0]);};
+            list.addView(first?primary(r[1],chosen):button(r[1],chosen));list.addView(label(r[2],12,MUTED));first=false;
+        }
+        list.addView(label("Delivered and read ticks will come with the optional group relay. Enigma can't see whether another app delivered a message.",12,MUTED));
+        if(rememberable)list.addView(remember);
+        transientDialog=dialog;dialog.show();
+    }
+    private void sendMessage(String chosen){
+        Protocol.Group g=group(chatGroup);String key=chatKey;if(g==null||key==null)return;
+        String route=chosen!=null?chosen:vault.routes.get(g.id+"\n"+key);
+        if(route==null||(route.equals(MessageRecord.ROUTE_SIGNAL)&&!signalInstalled())||(route.equals(MessageRecord.ROUTE_EMAIL)&&!emailAvailable())){chooseRoute("Send this message by",true,this::sendMessage);return;}
+        if(route.equals(MessageRecord.ROUTE_TEXT)&&sendUri!=null){error("Files can't be sent as text. Long-press send to choose Signal, email or another app.");return;}
+        android.text.Editable typed=message==null?null:message.getText();String text=typed==null?"":typed.toString();
+        if(sendUri==null&&text.trim().isEmpty()){error("Type a message or attach a file first.");return;}
+        List<int[]> ranges=new ArrayList<>();List<String> mentioned=new ArrayList<>();
+        if(typed!=null&&sendUri==null){android.text.Annotation[] spans=typed.getSpans(0,typed.length(),android.text.Annotation.class);Arrays.sort(spans,(a,b)->Integer.compare(typed.getSpanStart(a),typed.getSpanStart(b)));int last=-1;
+            for(android.text.Annotation a:spans){if(!"mention".equals(a.getKey()))continue;int s=typed.getSpanStart(a),en=typed.getSpanEnd(a);String id=a.getValue();
+                if(s<=last||en<=s||!text.substring(s,en).equals("@"+memberName(g,id))||!audience(g,key).contains(id))continue;ranges.add(new int[]{s,en});mentioned.add(id);last=en;}}
+        String body=sendUri==null?Inbox.encode(text,ranges):"";
+        sealAndSend(g,key,route,body,mentioned);
     }
     private void attach(Uri uri){
         work(()->{String name="file";try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
                 if(cursor!=null && cursor.moveToFirst()){int n=cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME),s=cursor.getColumnIndex(OpenableColumns.SIZE);if(n>=0&&cursor.getString(n)!=null)name=cursor.getString(n);if(s>=0 && !cursor.isNull(s) && cursor.getLong(s)>SealedProtocol.MAX_CONTENT)throw new IOException("Files must be 50 MB or smaller");}}
-            return name;},name->{sendUri=uri;sendName=name;sendDraft="";page="send";render();});
+            return name;},name->{sendUri=uri;sendName=name;page=group(chatGroup)!=null&&chatKey!=null?"chat":"messages";render();});
     }
-    private void encryptAndShare(){sealAndSend(false);}
-    private void sendAsText(){sealAndSend(true);}
     /**
-     * One package for every chosen recipient: each gets the content key wrapped under one of their
-     * one-time keys (or their backup key when none are left: "reduced protection"). The readable
-     * copy is kept encrypted in the vault unless View once is chosen.
+     * One package for everyone in the conversation: each recipient gets the content key wrapped under
+     * one of their one-time keys (or their backup key when none are left: "reduced protection"). The
+     * signed package also says whether it went to everyone and who is @mentioned. One history record
+     * per message; the readable copy is kept encrypted in the vault unless View once is chosen.
      */
-    private void sealAndSend(boolean asText){
-        Protocol.Group g=selected;List<String> to=new ArrayList<>(recipients);String name=sendName,typed=sendDraft;long ttl=ttlMillis;boolean once=viewOnce;Uri uri=sendUri;
-        if(uri==null&&typed.trim().isEmpty()){error("Type a message or choose a file first.");return;}
+    private void sealAndSend(Protocol.Group g,String key,String route,String typed,List<String> mentions){
+        List<String> to=audience(g,key);boolean everyone=Inbox.EVERYONE.equals(key);String name=sendName;long ttl=ttlMillis;boolean once=viewOnce;Uri uri=sendUri;
         work(()->{
             byte[] content;String fileName=Inbox.TEXT_NAME,mime=Inbox.TEXT_MIME;
             if(uri==null)content=typed.getBytes(java.nio.charset.StandardCharsets.UTF_8);
             else{try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Could not open that file");ByteArrayOutputStream b=new ByteArrayOutputStream();copy(in,b,SealedProtocol.MAX_CONTENT);content=b.toByteArray();}
                 fileName=name;mime=getContentResolver().getType(uri);if(mime==null)mime="application/octet-stream";}
             try{
+                if(to.isEmpty())throw new SecurityException("No one else is in this group yet");
                 long now=System.currentTimeMillis();List<SealedProtocol.Recipient> list=new ArrayList<>();List<String> reduced=new ArrayList<>();
                 for(String id:to){
-                    Identity.Public key=SealedProtocol.member(g,id);if(key==null||id.equals(ownId))throw new SecurityException("Choose members of this group");
+                    Identity.Public pub=SealedProtocol.member(g,id);if(pub==null||id.equals(ownId))throw new SecurityException(memberName(g,id)+" is no longer in this group");
                     PreKey backup=vault.pools.theirBackup(id);if(backup==null)throw new SecurityException(memberName(g,id)+"'s keys are missing on this phone. Ask the group owner to send a group update.");
                     PreKey oneTime=vault.pools.take(id);if(oneTime==null)reduced.add(memberName(g,id));
-                    list.add(new SealedProtocol.Recipient(key,backup,oneTime,vault.pools.issue(vault.identity,entropy,id,KeyPools.REFILL,now)));
+                    list.add(new SealedProtocol.Recipient(pub,backup,oneTime,vault.pools.issue(vault.identity,entropy,id,KeyPools.REFILL,now)));
                 }
-                byte[] packet=SealedProtocol.seal(g,vault.identity,vault.pools.backup(vault.identity,entropy,now),list,new SealedProtocol.Content(fileName,mime,content,ttl,once),JoinProtocol.carrier(g),entropy);
+                byte[] packet=SealedProtocol.seal(g,vault.identity,vault.pools.backup(vault.identity,entropy,now),list,new SealedProtocol.Content(fileName,mime,content,ttl,once,everyone,mentions),JoinProtocol.carrier(g),entropy);
                 String id=SealedProtocol.idOf(packet),packetName=id+".enigma";
                 try(FileOutputStream out=new FileOutputStream(new File(historyDirectory(),packetName))){out.write(packet);out.getFD().sync();}
                 String plain=once?"":storePlain(content);long expires=ttl<=0?0:now+ttl;
-                for(String r:to)remember(new MessageRecord(id+"/"+r,g.id,ownId,r,once?"once":"file",plain,fileName,mime,packetName,now,expires,true,reduced.contains(memberName(g,r))));
-                Object share;if(asText)share=SealedProtocol.toText(packet);else{File cached=cacheFile();try(FileOutputStream out=new FileOutputStream(cached)){out.write(packet);}share=cached;}
+                if(uri==null&&!once)texts.put(plain,typed);
+                remember(new MessageRecord(id,g.id,ownId,to,once?"once":"file",plain,fileName,mime,packetName,now,expires,true,!reduced.isEmpty(),everyone,mentions,route));
+                Object share;if(MessageRecord.ROUTE_TEXT.equals(route))share=SealedProtocol.toText(packet);else{File cached=cacheFile();try(FileOutputStream out=new FileOutputStream(cached)){out.write(packet);}share=cached;}
                 return new Object[]{share,reduced};
             }finally{Arrays.fill(content,(byte)0);}
         },value->{
-            sendUri=null;sendName=null;sendDraft="";viewOnce=false;if(message!=null)message.setText("");chatGroup=g.id;chatMember=to.get(0);page="chat";render();
+            sendUri=null;sendName=null;draft=new android.text.SpannableStringBuilder();viewOnce=false;if(message!=null)message.setText("");page="chat";render();
             @SuppressWarnings("unchecked") List<String> reduced=(List<String>)value[1];
             if(!reduced.isEmpty())Toast.makeText(this,"Reduced protection for "+String.join(", ",reduced)+": no one-time keys left. They refill when that person messages you.",Toast.LENGTH_LONG).show();
-            String who=to.size()==1?memberName(g,to.get(0)):to.size()+" people";
-            if(value[0] instanceof String)startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,(String)value[0]),"Send encrypted text to "+who));
-            else shareEncryptedFile((File)value[0],who);
+            dispatch(route,value[0],chatName(g,key));
         });
     }
+    /** Hands the sealed package to the chosen app. Leaving Enigma locks it, as before. */
+    private void dispatch(String route,Object share,String who){
+        if(share instanceof String){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,(String)share),"Send encrypted text to "+who));return;}
+        File file=(File)share;Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",file);
+        Intent send=new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newRawUri("Enigma encrypted file",uri));
+        try{
+            if(MessageRecord.ROUTE_SIGNAL.equals(route)){send.setPackage(SIGNAL);startActivity(send);return;}
+            if(MessageRecord.ROUTE_EMAIL.equals(route)){send.setSelector(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:")));startActivity(Intent.createChooser(send,"Email encrypted file to "+who));return;}
+        }catch(ActivityNotFoundException e){send.setPackage(null);send.setSelector(null);}
+        startActivity(Intent.createChooser(send,"Send encrypted file to "+who));
+    }
     private void receive(){
-        body.addView(button("Back to messages",()->{page="messages";render();}));title("Receive");
-        note("Open the .enigma file you were sent. Enigma finds the group, checks who sent it and opens it here.");
+        body.addView(button("Back to chats",()->{page="messages";render();}));title("Open received");
+        note("Open the .enigma file you were sent. Enigma finds the group, checks who sent it and puts it in the right chat.");
         body.addView(primary("Open .enigma file",()->pickFile("decrypt")));
-        note("Quicker: tap the .enigma file in WhatsApp, email or Files and choose Enigma.");
+        note("Quicker: tap the .enigma file in Signal, WhatsApp, email or Files and choose Enigma.");
         body.addView(label("GOT A BLOCK OF TEXT INSTEAD?",10,GREEN));
-        message=editor("Paste the encrypted text (ENG5:…) here",true);body.addView(message,new LinearLayout.LayoutParams(-1,dp(110)));
+        message=editor("Paste the encrypted text (ENG6:…) here",true);body.addView(message,new LinearLayout.LayoutParams(-1,dp(110)));
         EditText pasted=message;body.addView(button("Open pasted text",()->openPasted(pasted.getText().toString())));
     }
     private void openPasted(String text){
         if(Packets.clean(text).isEmpty()){error("Paste the encrypted text first.");return;}
-        work(()->openPacket(SealedProtocol.fromText(text)),value->{if(message!=null)message.setText("");showOpened(value);});
+        work(()->openPacket(SealedProtocol.fromText(text),MessageRecord.ROUTE_TEXT),value->{if(message!=null)message.setText("");afterOpened(value);});
     }
     private void receiveFile(Uri uri){
         work(()->{try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Could not open that file");ByteArrayOutputStream b=new ByteArrayOutputStream();copy(in,b,SealedProtocol.MAX_CONTENT+1024*1024);byte[] bytes=b.toByteArray();
-            if(bytes.length>=JoinPhrase.PREFIX.length()&&new String(bytes,0,JoinPhrase.PREFIX.length(),java.nio.charset.StandardCharsets.US_ASCII).equals(JoinPhrase.PREFIX))return Packets.clean(new String(bytes,java.nio.charset.StandardCharsets.US_ASCII));return openPacket(bytes);}},
-            value->{if(value instanceof String)openJoinFile((String)value);else showOpened((Object[])value);});
+            if(bytes.length>=JoinPhrase.PREFIX.length()&&new String(bytes,0,JoinPhrase.PREFIX.length(),java.nio.charset.StandardCharsets.US_ASCII).equals(JoinPhrase.PREFIX))return Packets.clean(new String(bytes,java.nio.charset.StandardCharsets.US_ASCII));return openPacket(bytes,MessageRecord.ROUTE_FILE);}},
+            value->{if(value instanceof String)openJoinFile((String)value);else afterOpened((Object[])value);});
     }
     /**
      * Opens a received package on the worker. Order matters: verify and decrypt without changing
      * anything; store the readable copy (unless view once) and the record; then delete the used
      * one-time key, store the sender's refill keys and adopt a newer carried roster; persist once.
      */
-    private Object[] openPacket(byte[] packet)throws Exception{
+    private Object[] openPacket(byte[] packet,String route)throws Exception{
         Protocol.Group g=packetGroup(SealedProtocol.groupOf(packet));String id=SealedProtocol.idOf(packet);
-        for(MessageRecord r:vault.history)if(r.group.equals(g.id)&&r.id.equals(id)&&!r.outgoing){if(r.kind.equals("once"))throw new SecurityException("This view-once message was already opened.");return openStored(r);}
+        for(MessageRecord r:vault.history)if(r.group.equals(g.id)&&r.id.equals(id)&&!r.outgoing){if(r.kind.equals("once"))throw new SecurityException("This view-once message was already opened.");return append(openStored(r),false);}
         if(g.seen.contains(id))throw new SecurityException("This message was already opened on this phone.");
         SealedProtocol.Opened o=SealedProtocol.open(g,vault.identity,vault.pools,packet);
         String plain=o.viewOnce?"":storePlain(o.body);
-        MessageRecord record=new MessageRecord(o.messageId,g.id,o.sender,ownId,o.viewOnce?"once":"file",plain,o.name,o.mime,"",o.createdAt,o.expiresAt,false,o.reducedProtection());
+        MessageRecord record=new MessageRecord(o.messageId,g.id,o.sender,o.recipients,o.viewOnce?"once":"file",plain,o.name,o.mime,"",o.createdAt,o.expiresAt,false,o.reducedProtection(),o.everyone,o.mentions,route);
         SealedProtocol.accept(g,vault.pools,o);
         JoinProtocol.Roster roster=JoinProtocol.openCarrier(g,o.carrier);if(roster!=null&&JoinProtocol.adopt(g,roster,vault.identity,vault.pools))pruneKeys();
         g.seen.add(o.messageId);if(isOwner(g)){g.memberStatus.put(o.sender,"Joined");JoiningFlow.cancel(g.id,o.sender,vault.pendingInvites,vault.invitationCache);}remember(record);
-        return new Object[]{record,o.body,preview(o.mime,o.name,o.body)};
+        if(!o.viewOnce&&Inbox.typed(o.name,o.mime)&&o.body.length<=64*1024)texts.put(plain,new String(o.body,java.nio.charset.StandardCharsets.UTF_8));
+        return new Object[]{record,o.body,preview(o.mime,o.name,o.body),true};
+    }
+    private static Object[] append(Object[] value,boolean fresh){return new Object[]{value[0],value[1],value[2],fresh};}
+    /** A received message goes straight to its chat (whichever way it arrived); only view-once opens on its own screen. */
+    private void afterOpened(Object[] value){
+        MessageRecord r=(MessageRecord)value[0];boolean fresh=Boolean.TRUE.equals(value[3]);
+        if(r.kind.equals("once")){showOpened(value);return;}
+        if(value[2] instanceof Bitmap)((Bitmap)value[2]).recycle();if(value[1] instanceof byte[])Arrays.fill((byte[])value[1],(byte)0);
+        Protocol.Group g=group(r.group);if(g==null)return;openChat(g,Inbox.key(r,ownId));
+        Toast.makeText(this,fresh?(Inbox.mentions(r,ownId)?memberName(g,r.sender)+" mentioned you":"New message from "+memberName(g,r.sender)):"Already received. It is in this chat.",Toast.LENGTH_SHORT).show();
     }
     /** Deletes keys of people who are no longer trusted members of any group here (removed, blocked or group deleted). */
     private void pruneKeys(){vault.pools.forgetAllExcept(KeyPools.activeContacts(vault.groups,ownId));}
@@ -543,7 +744,7 @@ public final class MainActivity extends FragmentActivity {
     }
 
     private void openViewer(MessageRecord r){
-        chatGroup=r.group;chatMember=Inbox.member(r);selectPacketGroup(r.group);page="viewer";render();
+        chatGroup=r.group;chatKey=Inbox.key(r,ownId);selectPacketGroup(r.group);page="viewer";render();
         if(r.expiresAt>0)ui.postDelayed(()->{if(viewRecord==r){page="chat";closeViewer();render();if(foreground)Toast.makeText(this,"Message expired",Toast.LENGTH_SHORT).show();}},Math.max(0,r.expiresAt-System.currentTimeMillis()));
     }
     private void closeViewer(){
@@ -551,16 +752,16 @@ public final class MainActivity extends FragmentActivity {
         closeVerified();encryptedFile=null;
     }
     private void viewer(){
-        MessageRecord r=viewRecord;Protocol.Group g=r==null?null:group(r.group);if(g==null){page="messages";messages();return;}String who=Inbox.member(r);
-        body.addView(button("Back to chat",()->{chatGroup=g.id;chatMember=who;page="chat";render();}));
-        title(viewTitle);note((r.outgoing?"To ":"From ")+memberName(g,who)+" · "+g.name+"\n"+when(r.createdAt)+" · "+expiryLabel(r.expiresAt)+(r.outgoing?"":"\nSender verified"));
+        MessageRecord r=viewRecord;Protocol.Group g=r==null?null:group(r.group);if(g==null){page="messages";messages();return;}String key=Inbox.key(r,ownId);
+        body.addView(button("Back to chat",()->openChat(g,key)));
+        title(viewTitle);note((r.outgoing?"To ":"From ")+(r.outgoing?(r.everyone?"everyone in "+g.name:chatName(g,key)):memberName(g,r.sender)+(r.everyone?" to everyone":""))+" · "+g.name+"\n"+when(r.createdAt)+" · "+expiryLabel(r.expiresAt)+(r.outgoing?"\n"+routeWords(r.route).substring(0,1).toUpperCase(Locale.ROOT)+routeWords(r.route).substring(1):"\nSender verified"));
         if(r.reduced)note("Reduced protection: "+(r.outgoing?"sent":"received")+" with a backup key because no one-time keys were left.");
         if(r.kind.equals("once"))note("View once: this is not kept. Leaving this screen removes it.");
         if(viewImage!=null){ImageView image=new ImageView(this);image.setImageBitmap(viewImage);image.setAdjustViewBounds(true);image.setContentDescription(viewTitle);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(8),0,dp(8));body.addView(image,p);}
         else if(viewText!=null){LinearLayout card=card();card.addView(label(viewText,17,WHITE));body.addView(card);}
         else if(viewBytes!=null){LinearLayout card=card();card.addView(label(r.name,17,WHITE));card.addView(label(formatSize(viewBytes.length)+"\nEnigma shows photos and text here. Save this file to open it with another app.",13,MUTED));body.addView(card);}
         if(viewBytes!=null)body.addView(viewImage==null&&viewText==null?primary("Save to device",this::saveRestored):button("Save to device",this::saveRestored));
-        if(r.outgoing&&!expired(r)&&!r.packet.isEmpty()){body.addView(button("Share again",()->shareHistory(r)));body.addView(button("Save .enigma file (for USB)",()->saveEncrypted(r)));}
+        if(r.outgoing&&!expired(r)&&!r.packet.isEmpty()){body.addView(button("Send again another way",()->shareHistory(r)));body.addView(button("Save .enigma file (for USB)",()->saveEncrypted(r)));}
         if(viewBytes!=null)note("Save to device asks for your passphrase and writes a readable copy outside Enigma.");
     }
     private void saveRestored(){
@@ -571,13 +772,6 @@ public final class MainActivity extends FragmentActivity {
         try{checkHistoryPacket(r);encryptedFile=new File(historyDirectory(),r.packet);fileGroupId=r.group;preparedExpiresAt=r.expiresAt;fileAction="save-encrypted";
             beginHandoff();saveFile.launch(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,(Inbox.TEXT_NAME.equals(r.name)?"message":r.name)+".enigma"));}
         catch(Exception e){error(e.getMessage());}
-    }
-    private void ttlSelector(){
-        body.addView(label("EXPIRY",10,GREEN));long[] values={0,300000,3600000,86400000,604800000,2592000000L};
-        String[] labels={"No expiry","5 minutes","1 hour","24 hours","7 days","30 days"};Spinner ttl=new Spinner(this);ttl.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
-        int current=0;for(int i=0;i<values.length;i++)if(values[i]==ttlMillis)current=i;ttl.setSelection(current);
-        ttl.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){ttlMillis=values[pos];}});body.addView(ttl);
-        note("Optional. Expiry blocks opening in Enigma after that time; it cannot erase a copy someone already saved.");
     }
 
     /** Packets name their group, so receiving never depends on which group is selected on screen. */
@@ -594,10 +788,12 @@ public final class MainActivity extends FragmentActivity {
         try(FileOutputStream out=new FileOutputStream(new File(plainDirectory(),name))){out.write(nonce);out.write(Protocol.aes(javax.crypto.Cipher.ENCRYPT_MODE,key,nonce,name.getBytes(java.nio.charset.StandardCharsets.UTF_8),content));out.getFD().sync();}
         finally{Arrays.fill(key,(byte)0);}return name;
     }
-    private byte[] readPlain(String name)throws Exception{
-        File f=new File(plainDirectory(),name);if(f.length()<28||f.length()>SealedProtocol.MAX_CONTENT+64)throw new SecurityException("Stored message is missing or damaged");
+    private byte[] readPlain(String name)throws Exception{return readPlain(vault,name);}
+    /** Also used off the main thread for photo previews, with the vault that was open when they were requested. */
+    private byte[] readPlain(Vault v,String name)throws Exception{
+        if(v==null)throw new SecurityException("Enigma locked");File f=new File(plainDirectory(),name);if(f.length()<28||f.length()>SealedProtocol.MAX_CONTENT+64)throw new SecurityException("Stored message is missing or damaged");
         byte[] all=new byte[(int)f.length()];try(DataInputStream in=new DataInputStream(new FileInputStream(f))){in.readFully(all);}
-        byte[] key=vault.historyKey(name);try{return Protocol.aes(javax.crypto.Cipher.DECRYPT_MODE,key,Arrays.copyOf(all,12),name.getBytes(java.nio.charset.StandardCharsets.UTF_8),Arrays.copyOfRange(all,12,all.length));}finally{Arrays.fill(key,(byte)0);}
+        byte[] key=v.historyKey(name);try{return Protocol.aes(javax.crypto.Cipher.DECRYPT_MODE,key,Arrays.copyOf(all,12),name.getBytes(java.nio.charset.StandardCharsets.UTF_8),Arrays.copyOfRange(all,12,all.length));}finally{Arrays.fill(key,(byte)0);}
     }
     /** Deletes stored files no record refers to. Never runs on a 0.6.0 vault awaiting Start fresh. */
     private void cleanupHistory(Vault v)throws Exception{
@@ -617,16 +813,18 @@ public final class MainActivity extends FragmentActivity {
         if(r.kind.equals("once")){Toast.makeText(this,"View-once messages are not kept.",Toast.LENGTH_SHORT).show();return;}
         work(()->openStored(r),this::showOpened);
     }
+    /** The same package again, by any route: receivers recognise its message ID, so it never shows twice. */
     private void shareHistory(MessageRecord r){Protocol.Group g=group(r.group);try{
         checkHistoryPacket(r);
-        work(()->{checkHistoryPacket(r);File cached=cacheFile();boolean done=false;try{try(InputStream in=new FileInputStream(new File(historyDirectory(),r.packet));OutputStream out=new FileOutputStream(cached)){copy(in,out,SealedProtocol.MAX_CONTENT+1024*1024);}done=true;return cached;}finally{if(!done)cached.delete();}},cached->shareEncryptedFile(cached,memberName(g,r.recipient)));
+        chooseRoute("Send again by",false,route->work(()->{checkHistoryPacket(r);byte[] packet;try(InputStream in=new FileInputStream(new File(historyDirectory(),r.packet))){ByteArrayOutputStream b=new ByteArrayOutputStream();copy(in,b,SealedProtocol.MAX_CONTENT+1024*1024);packet=b.toByteArray();}
+            Object share;if(MessageRecord.ROUTE_TEXT.equals(route))share=SealedProtocol.toText(packet);else{File cached=cacheFile();boolean done=false;try{try(OutputStream out=new FileOutputStream(cached)){out.write(packet);}done=true;}finally{if(!done)cached.delete();}share=cached;}
+            int at=vault.history.indexOf(r);if(at>=0){vault.history.set(at,r.withRoute(route));persist();}return share;},share->dispatch(route,share,chatName(g,Inbox.key(r,ownId)))));
     }catch(Exception e){error(e.getMessage());}}
     private void checkHistoryPacket(MessageRecord r)throws Exception{Protocol.Group g=group(r.group);if(g==null || r.packet.isEmpty() || System.currentTimeMillis()>=g.expires || (r.expiresAt>0 && System.currentTimeMillis()>=r.expiresAt))throw new SecurityException("This message has expired or its group is gone");}
     private void pickFile(String action){fileAction=action;beginHandoff();openFile.launch(new String[]{"*/*"});}
     private File cacheFile()throws IOException {File directory=new File(getCacheDir(),"encrypted");if(!directory.exists() && !directory.mkdirs())throw new IOException("Could not prepare file storage");return File.createTempFile("enigma-",".enigma",directory);}
     private void cleanupCache(){File directory=new File(getCacheDir(),"encrypted");File[] files=directory.listFiles();if(files!=null)for(File file:files)if(file.lastModified()<System.currentTimeMillis()-86400000L)file.delete();}
     private void pickedFile(Uri uri){if("attach".equals(fileAction))attach(uri);else if("decrypt".equals(fileAction))receiveFile(uri);}
-    private void shareEncryptedFile(File file,String who){Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",file);Intent share=new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);share.setClipData(ClipData.newRawUri("Enigma encrypted file",uri));startActivity(Intent.createChooser(share,"Send encrypted file to "+who));}
     private void checkPreparedFile()throws Exception{Protocol.Group g=group(fileGroupId);if(g==null || System.currentTimeMillis()>=g.expires || (preparedExpiresAt>0 && System.currentTimeMillis()>=preparedExpiresAt))throw new SecurityException("This file has expired or its group is gone");}
     private void guide(){
         ScrollView scroll=new ScrollView(this);LinearLayout steps=column();steps.setPadding(dp(20),dp(10),dp(20),dp(10));scroll.addView(steps);
@@ -636,9 +834,10 @@ public final class MainActivity extends FragmentActivity {
             {"3. Nearby joining (recommended)","Owner: Invite new recipient → Nearby: scan or tap. Enigma starts a private hotspot with no Internet and shows one QR code. Recipient: Join group → Nearby: scan or tap, then tap Scan QR code or hold the phones back to back, and allow the connection if Android asks. Both phones show a six-digit check code: the owner taps Invite only if both codes match, then the recipient taps Join group. Keep both apps open; the code works once and expires after five minutes."},
             {"4. Same Wi-Fi","If both phones are already on the same private Wi-Fi, the owner can choose Nearby on the same Wi-Fi instead. The recipient still uses Nearby: scan or tap."},
             {"5. Joining from a distance","For someone who is not with you. First agree a passphrase of at least four words on a call or in person; never send it in the same chat as the files. Recipient: Join group → By Signal or file: make my request → type the passphrase → Share, and send the file to the owner (Signal, email, USB). Owner: tap the file in Signal (or Invite new recipient → By Signal or file: open their request), type the passphrase → Invite → Share, and send the invitation back. Recipient: tap the invitation to open it in Enigma → Join, then send the owner a message to finish. A request lasts 7 days and works once."},
-            {"6. Send","Messages → Send → type a message or choose a file → choose the group → tick one or more people → Encrypt & share. Enigma makes one .enigma file only they can open; send it with any app or over USB. Send as text instead makes a block of text for a chat. Expiry and View once are optional. Each message uses a one-time key that is deleted after reading; Reduced protection means none were left, and they refill as people reply."},
-            {"7. Receive","Tap the .enigma file in your messenger and choose Enigma, or Messages → Receive → Open .enigma file. Enigma finds the group, checks the sender and shows photos and text inside the app. A message opens once from its file; after that it is kept encrypted under Messages. Save to device asks for your passphrase; that copy is outside Enigma. Pasted text works too."},
-            {"8. Unlock and reset","Unlocking takes your passphrase or fingerprint, then your 4-digit PIN. 5 wrong PINs, or the panic PIN (9999 until you change it), erase Enigma's keys and data at once. Device → Security & unlock enables fingerprint unlock and changes the passphrase, PIN or panic PIN. Backgrounding locks Enigma. Device → Reset app & delete local data requires the passphrase and typed RESET; it deletes local keys/groups/history. There is no recovery."}
+            {"6. Chats","Each group has a group chat: what you type there goes to everyone in the group. A direct chat goes only to one person, and a small chat only to the people in it. Start one with Chats → New chat, or Groups → a group → Manage members → Message. In a group or small chat, type @ to mention someone; they see it highlighted."},
+            {"7. Send","Type in the chat and tap send. The first time, choose how it travels: Signal, email, another app, or Copy as text; Enigma remembers it for that chat (long-press send to change it). Enigma makes one .enigma package only the chat's people can open. + attaches a file or photo; the timer button sets disappearing and view-once. Each message uses a one-time key that is deleted after reading; Reduced protection (⚠) means none were left, and they refill as people reply."},
+            {"8. Receive","Tap the .enigma file in Signal, email or Files and choose Enigma, or Chats → Open received. Enigma checks the sender and puts the message in the right chat, whichever way it came; a copy that arrives twice shows once. Tap a photo or file to open it; Save to device asks for your passphrase and that copy is outside Enigma. Pasted text works too. Enigma can't see whether another app delivered a message, so there are no delivered or read ticks yet: those come with the planned group relay."},
+            {"9. Unlock and reset","Unlocking takes your passphrase or fingerprint, then your 4-digit PIN. 5 wrong PINs, or the panic PIN (9999 until you change it), erase Enigma's keys and data at once. Device → Security & unlock enables fingerprint unlock and changes the passphrase, PIN or panic PIN. Backgrounding locks Enigma. Device → Reset app & delete local data requires the passphrase and typed RESET; it deletes local keys/groups/history. There is no recovery."}
         };
         for(String[] section:sections){steps.addView(label(section[0],17,GREEN));steps.addView(label(section[1],14,WHITE));}
         transientDialog=new AlertDialog.Builder(this).setTitle("How to use Enigma").setView(scroll).setPositiveButton("Got it",null).show();
@@ -675,7 +874,7 @@ public final class MainActivity extends FragmentActivity {
         LinearLayout field=column();field.addView(edit);CheckBox reveal=new CheckBox(this);reveal.setText("Show "+edit.getHint().toString().toLowerCase(Locale.ROOT));reveal.setTextColor(MUTED);reveal.setOnCheckedChangeListener((v,shown)->{int cursor=edit.getSelectionStart();edit.setTransformationMethod(shown?null:android.text.method.PasswordTransformationMethod.getInstance());edit.setSelection(Math.max(0,Math.min(cursor,edit.length())));});field.addView(reveal);return field;
     }
     private void lockScreen(){
-        if(isDestroyed())return;body.removeAllViews();nav.removeAllViews();recipientActions.clear();output=null;message=null;progress.setVisibility(View.GONE);
+        if(isDestroyed())return;body.removeAllViews();nav.removeAllViews();nav.setVisibility(View.VISIBLE);chatBar.removeAllViews();chatBar.setVisibility(View.GONE);composer.removeAllViews();composer.setVisibility(View.GONE);recipientActions.clear();output=null;message=null;progress.setVisibility(View.GONE);
         if(pendingSecret!=null){pinScreen();return;}
         boolean create=!passwordLock.configured();title(create?"Protect Enigma":"Unlock Enigma");note(create?"Use at least 12 characters. There is no password recovery.":"Enter your app passphrase, or use biometrics. Your PIN is asked next.");
         EditText password=passwordEditor(create?"New passphrase":"App passphrase");body.addView(passwordField(password));EditText confirm=create?passwordEditor("Repeat passphrase"):null;if(confirm!=null)body.addView(passwordField(confirm));
@@ -727,7 +926,7 @@ public final class MainActivity extends FragmentActivity {
     }
     private void wipeSecrets(){if(pendingSecret!=null)Arrays.fill(pendingSecret,(byte)0);if(unlockSecret!=null)Arrays.fill(unlockSecret,(byte)0);pendingSecret=null;unlockSecret=null;}
     private void pinScreen(){
-        if(isDestroyed())return;body.removeAllViews();nav.removeAllViews();
+        if(isDestroyed())return;body.removeAllViews();nav.removeAllViews();chatBar.removeAllViews();chatBar.setVisibility(View.GONE);composer.removeAllViews();composer.setVisibility(View.GONE);
         title("Enter your PIN");int left=PinBox.MAX_ATTEMPTS;try{left=pinLock.state().remaining();}catch(Exception ignored){}
         note(left<PinBox.MAX_ATTEMPTS?left+(left==1?" attempt":" attempts")+" left before Enigma erases itself.":"Second step: your 4-digit PIN.");
         EditText pin=pinEditor("PIN");body.addView(pin);body.addView(keypad(pin));pin.requestFocus();
@@ -782,8 +981,9 @@ public final class MainActivity extends FragmentActivity {
     private void lockNow(){
         stopNearby();
         session++;sessionLocked=true;handoff=false;biometricAttempt++;wipeSecrets();if(biometricPrompt!=null){biometricPrompt.cancelAuthentication();biometricPrompt=null;}if(vault==null){if(transientDialog!=null)transientDialog.dismiss();setEnabled(root,true);lockScreen();return;}Vault previous=vault;restoredGroup=selected==null?null:selected.id;vault=null;selected=null;recipients.clear();stopMotion();
-        if(transientDialog!=null)transientDialog.dismiss();transientDialog=null;if(message!=null)message.setText("");clearResult();sendDraft="";sendUri=null;viewRecord=null;viewTitle=null;viewText=null;if(viewImage!=null){viewImage.recycle();viewImage=null;}if("viewer".equals(page))page="chat";closeVerified();encryptedFile=null;
+        if(transientDialog!=null)transientDialog.dismiss();transientDialog=null;if(message!=null)message.setText("");clearResult();sendUri=null;sendName=null;viewRecord=null;viewTitle=null;viewText=null;if(viewImage!=null){viewImage.recycle();viewImage=null;}if("viewer".equals(page))page="chat";closeVerified();encryptedFile=null;draft=new android.text.SpannableStringBuilder();texts.clear();
         worker.execute(previous::close);if(!isDestroyed()){setEnabled(root,true);lockScreen();}
+        for(Bitmap b:thumbs.values())b.recycle();thumbs.clear();
     }
     /** Accelerometer and gyroscope readings feed key generation while unlocked; no permission needed. */
     private void startMotion(){
@@ -847,6 +1047,9 @@ public final class MainActivity extends FragmentActivity {
     private TextView label(String text,int size,int color){TextView view=new TextView(this);view.setText(text);view.setTextSize(size);view.setTextColor(color);view.setPadding(0,dp(5),0,dp(5));return view;}
     private void title(String text){TextView view=label(text,27,WHITE);view.setTypeface(null,Typeface.BOLD);body.addView(view);}
     private void note(String text){body.addView(label(text,14,MUTED));}
+    private TextView tight(TextView view){view.setPadding(0,dp(1),0,dp(1));return view;}
+    private Button pill(String text,Runnable action){Button b=button(text,action);b.setTextSize(13);b.setMinHeight(dp(38));b.setMinimumHeight(dp(38));b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(dp(12),0,dp(12),0);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,dp(38));p.setMargins(dp(6),0,0,0);b.setLayoutParams(p);return b;}
+    private Button iconButton(String text,String description,Runnable action){Button b=button(text,action);b.setTextSize(18);b.setContentDescription(description);b.setMinWidth(0);b.setMinimumWidth(0);b.setMinHeight(0);b.setMinimumHeight(0);b.setPadding(0,0,0,0);b.setLayoutParams(new LinearLayout.LayoutParams(dp(44),dp(44)));return b;}
     private void stat(LinearLayout parent,String name,String value){LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.addView(label(name,13,MUTED),new LinearLayout.LayoutParams(0,-2,1));TextView right=label(value,13,WHITE);right.setGravity(Gravity.END);row.addView(right,new LinearLayout.LayoutParams(0,-2,1));parent.addView(row);}
     private GradientDrawable shape(int color,int radius,int border){GradientDrawable drawable=new GradientDrawable();drawable.setColor(color);drawable.setCornerRadius(dp(radius));if(border!=0)drawable.setStroke(dp(1),border);return drawable;}
     private LinearLayout card(){LinearLayout view=column();view.setPadding(dp(16),dp(14),dp(16),dp(14));view.setBackground(shape(CARD,18,LINE));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.setMargins(0,dp(12),0,dp(8));view.setLayoutParams(p);return view;}
@@ -875,5 +1078,16 @@ public final class MainActivity extends FragmentActivity {
         if(uri!=null){fileAction="decrypt";receiveFile(uri);}else if(text!=null){page="receive";render();openPasted(text);}
     }
     @Override protected void onPause(){foreground=false;super.onPause();if(message!=null)message.setText("");clearResult();if(!handoff)lockNow();}
-    @Override protected void onDestroy(){stopNearby();unregisterReceiver(screenLock);Vault previous=vault;vault=null;if(previous!=null)worker.execute(previous::close);stopMotion();closeVerified();worker.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){stopNearby();unregisterReceiver(screenLock);Vault previous=vault;vault=null;if(previous!=null)worker.execute(previous::close);stopMotion();closeVerified();worker.shutdown();thumbWorker.shutdown();super.onDestroy();}
+    /** Back goes from a chat (or its screens) to the chat list, as in other messengers. */
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed(){
+        if(vault!=null&&!busy){
+            if(page.equals("viewer")&&viewRecord!=null){Protocol.Group g=group(viewRecord.group);if(g!=null){openChat(g,Inbox.key(viewRecord,ownId));return;}}
+            if(page.equals("chat")||page.equals("new-chat")||page.equals("receive")||page.equals("viewer")){page="messages";render();return;}
+            if(page.equals("members")||page.equals("group-details")){page="groups";render();return;}
+            if(page.equals("security")){page="identity";render();return;}
+        }
+        super.onBackPressed();
+    }
 }
