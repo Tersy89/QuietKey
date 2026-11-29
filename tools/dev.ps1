@@ -18,7 +18,7 @@ if ($Serial) { $quietDeviceArgs = @('-s', $Serial) }
 Push-Location $quietProject
 try {
     switch ($Action) {
-        'build' { & .\gradlew.bat testDebugUnitTest assembleDebug lintDebug assembleDebugAndroidTest --console=plain }
+        'build' { & .\gradlew.bat testDebugUnitTest assembleDebug lintDebug assembleDebugAndroidTest :relay:test :relay:relayJar --console=plain }
         'protocol' {
             & .\gradlew.bat testDebugUnitTest --console=plain
             if ($LASTEXITCODE -ne 0) { throw 'Protocol checks failed.' }

@@ -37,6 +37,18 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## Relay program (stage R1)
+
+`.\tools\dev.ps1 build` also runs `:relay:test` and builds `enigma-relay.jar` under the build folder (`relay/libs/`). `RelayCoreTest` covers relay decisions without sockets. `RelayServerTest` runs the relay over real pinned TLS 1.3 on 127.0.0.1 with `RelayClient` acting as the phones.
+
+To try the relay by hand (with JDK 17 on the path):
+
+```powershell
+java -jar $env:LOCALAPPDATA\quietkey-build\relay\libs\enigma-relay.jar --port 18443 --bind 127.0.0.1 --state $env:TEMP\enigma-relay-test
+```
+
+It prints its key pin, a setup link and a QR code. Keep the state folder out of the repository: it holds the relay's private TLS key. The app cannot use a relay until stage R2, so there are no phone checks yet. Remaining manual checks for R1: run the jar on a Raspberry Pi (64-bit Raspberry Pi OS with OpenJDK 17) and on Linux, and scan the printed QR from a phone camera app.
+
 ## 1.0.0 - owner phone results (30 October 2026) and remaining checks
 
 Run by the owner on two physical phones with the versionCode 12 build: joining between the two phones, sending a JPEG, opening an older .enigma file made by the same phone under different keys (refused), and the panic PIN (erased Enigma). Not run by the owner: fingerprint + PIN. The 1.0.0 build changes only the PIN entry (in-app number pad) and the error text for unreadable files; it still needs a quick phone check that the number pad types into the PIN, repeat PIN and panic PIN fields and that the phone keyboard no longer appears for them.
