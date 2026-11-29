@@ -39,12 +39,12 @@ public final class ScreenshotTest {
             waitFor(s,"Unlock Enigma");shot(s,"01-unlock");
             s.onActivity(a->editor(a.getWindow().getDecorView()).setText(PASS));click(s,"Unlock");waitFor(s,"Enter your PIN");shot(s,"10-pin");
             s.onActivity(a->editor(a.getWindow().getDecorView()).setText(PIN));click(s,"Unlock");waitFor(s,"GROUP CHATS");shot(s,"02-messages");
-            clickRow(s,"Family");waitFor(s,"Group chat \u00b7 everyone \u00b7 3 members");shot(s,"03-chat");
+            clickRow(s,"Family");waitFor(s,"To everyone (2): Sam, Jordan");shot(s,"03-chat");
             s.onActivity(a->assertTrue(findDescription(a.getWindow().getDecorView(),"Send").performLongClick()));waitFor(s,"Use for this chat from now on");shot(s,"06-send");
             dismiss(s);back(s);waitFor(s,"GROUP CHATS");
-            clickRow(s,"Sam");waitFor(s,"Direct \u00b7 only you two \u00b7 Family");Thread.sleep(1500);shot(s,"05-message");
+            clickRow(s,"Sam");waitFor(s,"Direct \u00b7 only Sam \u00b7 Family");Thread.sleep(1500);shot(s,"05-message");
             s.onActivity(a->assertTrue(((View)findDescription(a.getWindow().getDecorView(),"Photo beach.jpg").getParent()).performClick()));waitFor(s,"Back to chat");shot(s,"04-photo");
-            back(s);waitFor(s,"Direct \u00b7 only you two \u00b7 Family");back(s);
+            back(s);waitFor(s,"Direct \u00b7 only Sam \u00b7 Family");back(s);
             click(s,"New chat");waitFor(s,"OR CHOOSE PEOPLE");shot(s,"12-new-chat");
             back(s);click(s,"Open received");waitFor(s,"Open .enigma file");shot(s,"07-receive");
             click(s,"Device");click(s,"Security & unlock");waitFor(s,"Lock Enigma now");shot(s,"11-security");

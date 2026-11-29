@@ -1,3 +1,36 @@
+Enigma 2.0.2 (versionCode 17): fixes from the owner's 2.0.1 test - 29 November 2026
+
+Owner reported: the relay test said "Couldn't reach 192.168.68.71:8443"; email was broken; the
+"Did it send?" question after every send was annoying; a group chat did not say who a message goes
+to. Findings and changes: the relay was listening, but Windows Firewall had inbound Block rules for
+this project's java.exe on the Public profile and the PC's Wi-Fi is set to Public (no app change; the
+owner fixes the rule). Email now aims ACTION_SEND at each installed mail app found through mailto:
+(opened directly when there is one) instead of a mailto: selector inside a chooser. On return from
+the other app there is no question: the message counts as handed over and an Undo bar above the
+composer removes it and restores the text. The chat header lists who gets each message ("To everyone
+(N): names", "Direct - only name") and tapping it explains, with Message someone privately.
+Enigma.apk rebuilt (debug-signed, 2.0.2, 6,388,034 bytes, SHA-256
+4caf8ba0525dda7acfcb13c83dd416d7402de55ebb1f435e6333ea9cf20344f3). docs/screenshots regenerated from
+ScreenshotTest demo data.
+
+Executed on this PC (Windows, JDK 17.0.20, Gradle 8.9, AGP 8.7.3):
+- gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug :relay:test: success.
+  82 app JVM tests, 0 failures (relay tests up to date; relay code unchanged). Lint: 0 errors,
+  35 warnings.
+- Disposable EnigmaShots emulator (Android 15), app data cleared first: ScreenshotTest OK (13
+  screens, now waiting for "To everyone (2): Sam, Jordan" and "Direct - only Sam - Family"). Default
+  instrumentation run OK (6 tests).
+- Driven by hand on the same emulator (demo passphrase and PIN): Family -> Send by -> Email; typed and
+  sent: Gmail's compose activity received the send directly (no chooser), and as no Gmail account is
+  set up on the emulator it showed its welcome screen. Back: Enigma unlocked on the chat, no question,
+  bubble "-> email" and "Handed to your email app. Didn't go? Undo". Undo: the message was gone and
+  "Email test" was back in the composer. Tapping the header showed Who gets these (Sam, Jordan) with
+  Message someone privately.
+Not run: any physical phone; a signed-in mail app showing the attachment; the Signal route; the relay
+test from a phone after the firewall change. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.0.1 (versionCode 16): fixes from the owner's first 2.0.0 test - 29 November 2026
 
 Owner reported: choosing Signal then pressing Back left Enigma (it had locked), the message showed as

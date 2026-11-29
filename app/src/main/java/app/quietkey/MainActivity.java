@@ -80,6 +80,8 @@ public final class MainActivity extends FragmentActivity {
     private ActivityResultLauncher<ScanOptions> qrScanner,relayScanner;
     /** 2.0.1: a message just handed to another app, waiting for the owner to say whether it went; and the typed text to put back if it didn't. */
     private MessageRecord pendingHandover;private android.text.SpannableStringBuilder pendingDraft;private boolean handingOver;
+    /** 2.0.2: the message just handed over, offered for Undo above the composer until the owner moves on. */
+    private MessageRecord undoRecord;private android.text.SpannableStringBuilder undoDraft;
     /** How long Enigma stays unlocked while a message is being handed to Signal, email or another app. */
     private static final long HANDOVER=120000;
     private interface Job<T>{T run()throws Exception;}
@@ -444,7 +446,7 @@ public final class MainActivity extends FragmentActivity {
     private android.text.SpannableStringBuilder draft=new android.text.SpannableStringBuilder();
 
     private void newChat(){if(vault.groups.isEmpty())return;if(selected==null)selected=vault.groups.get(0);recipients.clear();page="new-chat";render();}
-    private void openChat(Protocol.Group g,String key){chatGroup=g.id;chatKey=key;selected=g;if(!key.equals(draftKey)){draft=new android.text.SpannableStringBuilder();sendUri=null;sendName=null;draftKey=key;}page="chat";render();}
+    private void openChat(Protocol.Group g,String key){undoRecord=null;undoDraft=null;chatGroup=g.id;chatKey=key;selected=g;if(!key.equals(draftKey)){draft=new android.text.SpannableStringBuilder();sendUri=null;sendName=null;draftKey=key;}page="chat";render();}
     private void newChatPage(){
         body.addView(button("Back to chats",()->{page="messages";render();}));title("New chat");
         if(selected==null){page="messages";messages();return;}
@@ -538,12 +540,29 @@ public final class MainActivity extends FragmentActivity {
         else out.addAll(Inbox.people(key));
         return out;
     }
+    /** The chat header's second line: exactly who a message typed here goes to. */
+    private String toLine(Protocol.Group g,String key){
+        List<String> names=new ArrayList<>();for(String id:audience(g,key))names.add(memberName(g,id));
+        if(Inbox.EVERYONE.equals(key))return names.isEmpty()?"Group chat · no one else yet":"To everyone ("+names.size()+"): "+String.join(", ",names);
+        return (names.size()==1?"Direct · only ":"Only ")+String.join(", ",names)+" · "+g.name;
+    }
+    private void recipientsDialog(Protocol.Group g,String key){
+        boolean all=Inbox.EVERYONE.equals(key);StringBuilder list=new StringBuilder();for(String id:audience(g,key))list.append("\n• ").append(memberName(g,id));
+        String text=all?"Every message you send here is encrypted for each member of "+g.name+":\n"+list+"\n\nNew members get messages sent after they join. To write to only some people, start a direct chat; the others can't open it."
+                       :"Only these people can open messages sent here:\n"+list+"\n\nOther members of "+g.name+" can't open them.";
+        AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(all?"Who gets these":"Who gets these").setMessage(text).setNegativeButton("Close",null);
+        if(all)b.setPositiveButton("Message someone privately",(d,w)->{selected=g;recipients.clear();page="new-chat";render();});
+        else b.setPositiveButton("Open the group chat",(d,w)->openChat(g,Inbox.EVERYONE));
+        transientDialog=b.show();
+    }
     private void chat(){
         Protocol.Group g=group(chatGroup);if(g==null||chatKey==null||chatKey.isEmpty()){page="messages";messages();return;}String key=chatKey;
         nav.setVisibility(View.GONE);chatBar.setVisibility(View.VISIBLE);
         Button back=iconButton("←","Back to chats",()->{page="messages";render();});chatBar.addView(back);
         chatBar.addView(avatar(g,key,34));
-        LinearLayout who=column();who.setPadding(dp(10),0,0,0);TextView name=tight(label(chatName(g,key),17,WHITE));name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);who.addView(name);who.addView(tight(label(chatSubtitle(g,key),11,MUTED)));
+        LinearLayout who=column();who.setPadding(dp(10),0,0,0);TextView name=tight(label(chatName(g,key),17,WHITE));name.setSingleLine(true);name.setEllipsize(android.text.TextUtils.TruncateAt.END);who.addView(name);
+        TextView to=tight(label(toLine(g,key),11,MUTED));to.setSingleLine(true);to.setEllipsize(android.text.TextUtils.TruncateAt.END);who.addView(to);
+        who.setClickable(true);who.setContentDescription(chatName(g,key)+". "+toLine(g,key)+". Tap to see who gets these messages.");who.setOnClickListener(v->recipientsDialog(g,key));
         chatBar.addView(who,new LinearLayout.LayoutParams(0,-2,1));
         chatBar.addView(iconButton(ttlMillis>0||viewOnce?"⏱•":"⏱","Disappearing and view-once options",this::messageOptions));
         List<MessageRecord> items=Inbox.thread(vault.history,g.id,key,ownId);
@@ -601,9 +620,18 @@ public final class MainActivity extends FragmentActivity {
         composer.setVisibility(View.VISIBLE);
         if(sendUri!=null){LinearLayout chip=new LinearLayout(this);chip.setGravity(Gravity.CENTER_VERTICAL);TextView n=tight(label("📎 "+sendName,14,WHITE));n.setSingleLine(true);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);chip.addView(n,new LinearLayout.LayoutParams(0,-2,1));chip.addView(pill("Remove",()->{sendUri=null;sendName=null;render();}));composer.addView(chip);}
         if(ttlMillis>0||viewOnce)composer.addView(tight(label(optionsText(),12,GREEN)));
+        MessageRecord last=undoRecord==null?null:current(undoRecord);
+        if(last!=null&&last.group.equals(g.id)&&Inbox.key(last,ownId).equals(key)){
+            LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setPadding(dp(12),dp(2),dp(2),dp(2));bar.setBackground(shape(CARD,12,LINE));
+            TextView t=tight(label("Handed to "+appName(last.route)+". Didn't go?",13,WHITE));bar.addView(t,new LinearLayout.LayoutParams(0,-2,1));
+            android.text.SpannableStringBuilder typed=undoDraft;
+            Button undo=pill("Undo",()->{undoRecord=null;undoDraft=null;removeMessage(last,typed);});undo.setContentDescription("Undo: remove the message and put the text back");bar.addView(undo);
+            bar.addView(iconButton("✕","Hide, it was sent",()->{undoRecord=null;undoDraft=null;render();}));
+            LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,-2);bp.setMargins(0,0,0,dp(6));composer.addView(bar,bp);
+        }
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.BOTTOM);
         row.addView(iconButton("+","Attach a file or photo",()->pickFile("attach")));
-        EditText e=editor("Message",true);e.setGravity(Gravity.CENTER_VERTICAL);e.setMaxLines(5);e.setPadding(dp(14),dp(10),dp(14),dp(10));e.setBackground(shape(CARD,22,LINE));e.setText(draft);e.setSelection(e.length());e.setContentDescription("Message to "+chatName(g,key));
+        EditText e=editor(Inbox.EVERYONE.equals(key)?"Message everyone":"Message "+chatName(g,key),true);e.setGravity(Gravity.CENTER_VERTICAL);e.setMaxLines(5);e.setPadding(dp(14),dp(10),dp(14),dp(10));e.setBackground(shape(CARD,22,LINE));e.setText(draft);e.setSelection(e.length());e.setContentDescription("Message to "+chatName(g,key));
         boolean mentionable=audience(g,key).size()>1;
         e.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence t,int a,int b,int c){}
@@ -678,7 +706,7 @@ public final class MainActivity extends FragmentActivity {
         }
         if(askRow){Runnable chosen=()->{dialog.dismiss();choice.run(null,chatBox&&forChat.isChecked(),asDefault.isChecked());};list.addView(current==null?primary("✓ Ask each time",chosen):button("Ask each time",chosen));}
         if(chatBox)list.addView(forChat);if(!deviceDefault)list.addView(asDefault);
-        list.addView(label("Enigma can't see inside other apps, so after you come back it asks whether the message went. Delivered and read ticks will come with the relay.",12,MUTED));
+        list.addView(label("Enigma can't see inside other apps. When you come back, Undo takes the message back if it didn't go. Delivered and read ticks will come with the relay.",12,MUTED));
         transientDialog=dialog;dialog.show();
     }
     private void sendMessage(String chosen){
@@ -751,21 +779,41 @@ public final class MainActivity extends FragmentActivity {
             File file=(File)share;Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",file);
             Intent send=new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newRawUri("Enigma encrypted file",uri));
             if(MessageRecord.ROUTE_SIGNAL.equals(route)&&signalInstalled())go=new Intent(send).setPackage(SIGNAL);
-            else if(MessageRecord.ROUTE_EMAIL.equals(route)){Intent mail=new Intent(send);mail.setSelector(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:")));go=Intent.createChooser(mail,"Email encrypted file to "+who);}
+            else if(MessageRecord.ROUTE_EMAIL.equals(route))go=emailIntent(send,who);
             else go=Intent.createChooser(send,"Send encrypted file to "+who);
         }
-        pendingHandover=record==null||record.confirmed?null:record;pendingDraft=typed;handingOver=true;beginHandoff(HANDOVER);
+        undoRecord=null;undoDraft=null;pendingHandover=record==null||record.confirmed?null:record;pendingDraft=typed;handingOver=true;beginHandoff(HANDOVER);
         try{startActivity(go);}catch(ActivityNotFoundException e){handoff=false;handingOver=false;MessageRecord waiting=pendingHandover;pendingHandover=null;android.text.SpannableStringBuilder back=pendingDraft;pendingDraft=null;
             if(waiting!=null)confirmSent(waiting,back,"That app isn't available. Remove the message and choose another way?");}
     }
+    /**
+     * 2.0.2: an ACTION_SEND aimed at each installed mail app (found through mailto:). 2.0.1 wrapped a
+     * mailto: selector in a chooser, which some mail apps and Android versions open without the file
+     * or refuse. One mail app opens directly; several are offered in a chooser.
+     */
+    private Intent emailIntent(Intent send,String who){
+        android.content.pm.PackageManager pm=getPackageManager();LinkedHashSet<String> apps=new LinkedHashSet<>();
+        for(android.content.pm.ResolveInfo ri:pm.queryIntentActivities(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:")),0))apps.add(ri.activityInfo.packageName);
+        List<Intent> targeted=new ArrayList<>();
+        for(String app:apps){Intent t=new Intent(send).setPackage(app).putExtra(Intent.EXTRA_SUBJECT,"Enigma message").putExtra(Intent.EXTRA_TEXT,"Encrypted with Enigma. Open the attached .enigma file with Enigma.");if(!pm.queryIntentActivities(t,0).isEmpty())targeted.add(t);}
+        if(targeted.isEmpty())return Intent.createChooser(send,"Email encrypted file to "+who);
+        if(targeted.size()==1)return targeted.get(0);
+        Intent chooser=Intent.createChooser(targeted.remove(0),"Email encrypted file to "+who);chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS,targeted.toArray(new Parcelable[0]));return chooser;
+    }
+    private static String appName(String route){return MessageRecord.ROUTE_SIGNAL.equals(route)?"Signal":MessageRecord.ROUTE_EMAIL.equals(route)?"your email app":"the other app";}
     private MessageRecord current(MessageRecord r){if(vault==null)return null;for(MessageRecord x:vault.history)if(x.id.equals(r.id)&&x.group.equals(r.group))return x;return null;}
-    /** Back from Signal, email or another app: ask whether the message went, since Enigma can't see. */
+    /**
+     * Back from Signal, email or another app (2.0.2): no question. The message counts as handed over
+     * and an Undo bar above the composer takes it back (restoring the text) if it didn't go. If Enigma
+     * locked first (screen off or two minutes), it stays "not confirmed" and tapping it asks.
+     */
     private void afterHandover(){
         MessageRecord r=pendingHandover;android.text.SpannableStringBuilder typed=pendingDraft;pendingHandover=null;pendingDraft=null;
-        if(r==null||vault==null||busy)return;MessageRecord now=current(r);if(now==null||now.confirmed)return;confirmSent(now,typed,null);
+        if(r==null||vault==null||busy)return;MessageRecord now=current(r);if(now==null||now.confirmed)return;
+        work(()->{MessageRecord x=current(r);if(x==null)return false;vault.history.set(vault.history.indexOf(x),x.with(x.route,true));persist();return true;},ok->{if(ok){undoRecord=r;undoDraft=typed;}render();});
     }
     private void confirmSent(MessageRecord r,android.text.SpannableStringBuilder typed,String question){
-        Protocol.Group g=group(r.group);String who=g==null?"them":chatName(g,Inbox.key(r,ownId));String app=r.route.equals(MessageRecord.ROUTE_SIGNAL)?"Signal":r.route.equals(MessageRecord.ROUTE_EMAIL)?"your email app":"the other app";
+        Protocol.Group g=group(r.group);String who=g==null?"them":chatName(g,Inbox.key(r,ownId));String app=appName(r.route);
         String text=question!=null?question:"Enigma can't see inside "+app+". Did the message go to "+who+"?";
         text+="\n\nNo removes it from this chat"+(typed!=null&&typed.length()>0?" and puts your text back so you can send it another way.":".");
         transientDialog=new AlertDialog.Builder(this).setTitle("Did it send?").setMessage(text)
@@ -1083,7 +1131,7 @@ public final class MainActivity extends FragmentActivity {
     }
     private void lockNow(){
         stopNearby();
-        session++;sessionLocked=true;handoff=false;pendingHandover=null;pendingDraft=null;handingOver=false;biometricAttempt++;wipeSecrets();if(biometricPrompt!=null){biometricPrompt.cancelAuthentication();biometricPrompt=null;}if(vault==null){if(transientDialog!=null)transientDialog.dismiss();setEnabled(root,true);lockScreen();return;}Vault previous=vault;restoredGroup=selected==null?null:selected.id;vault=null;selected=null;recipients.clear();stopMotion();
+        session++;sessionLocked=true;handoff=false;pendingHandover=null;pendingDraft=null;handingOver=false;undoRecord=null;undoDraft=null;biometricAttempt++;wipeSecrets();if(biometricPrompt!=null){biometricPrompt.cancelAuthentication();biometricPrompt=null;}if(vault==null){if(transientDialog!=null)transientDialog.dismiss();setEnabled(root,true);lockScreen();return;}Vault previous=vault;restoredGroup=selected==null?null:selected.id;vault=null;selected=null;recipients.clear();stopMotion();
         if(transientDialog!=null)transientDialog.dismiss();transientDialog=null;if(message!=null)message.setText("");clearResult();sendUri=null;sendName=null;viewRecord=null;viewTitle=null;viewText=null;if(viewImage!=null){viewImage.recycle();viewImage=null;}if("viewer".equals(page))page="chat";closeVerified();encryptedFile=null;draft=new android.text.SpannableStringBuilder();texts.clear();
         worker.execute(previous::close);if(!isDestroyed()){setEnabled(root,true);lockScreen();}
         for(Bitmap b:thumbs.values())b.recycle();thumbs.clear();

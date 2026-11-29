@@ -37,6 +37,14 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## 2.0.2 - fixes from the second test
+
+1. Send by Signal and send it; come back: no question, the bubble shows "↗ Signal" and an Undo bar sits above the message box. ✕ hides it.
+2. Send by Signal, press Back in Signal without sending: tap Undo; the message is gone and its text is back.
+3. Send by Email with Gmail (or another mail app) signed in: the mail app opens straight to a new email with the .enigma file attached and subject "Enigma message".
+4. In a group chat the header reads "To everyone (N): names"; tap it for Who gets these. In a direct chat it reads "Direct · only name".
+5. Relay: with the Windows Firewall rule fixed, Device → Relay server → Test connection says "Relay reached".
+
 ## 2.0.1 - fixes from the first test
 
 1. Send by Signal, then press Back in Signal without choosing a chat. Enigma is still unlocked and shows the chat, then asks "Did it send?". Choose No: the message is gone and its text is back in the composer.
