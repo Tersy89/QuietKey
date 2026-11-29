@@ -229,7 +229,7 @@ Planned work, not implemented: reserve replenishment; an explicit "Send group up
 
 ## Planned: optional group relay (not implemented)
 
-**Status: design proposal for owner approval, 29 November 2026. None of this is in the 1.1.0 build.** Everything above this section describes the code as it is; this section describes work that has not started. Names and limits here are targets and may change during implementation, and this section will be rewritten as implemented behaviour when it lands.
+**Status: design proposal for owner approval, 29 November 2026. None of this is in the 1.1.0 build.** Everything above this section describes the code as it is; this section describes work that has not started. Names and limits here are targets and may change during implementation, and this section will be rewritten as implemented behaviour when it lands. An illustrated version with setup diagrams is [docs/relay.html](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) ([source](docs/relay.html)).
 
 ### Purpose and principles
 
@@ -257,6 +257,17 @@ Rules the design must keep:
 ### How phones reach a relay
 
 Phones and the relay both sit behind home routers. A router lets connections go **out** but drops unexpected incoming ones, so a relay at home can only be reached if something makes it reachable. This is the same limit as hosting an OpenVPN server at home. Many home connections (CGNAT, common on 5G, fixed-wireless and some NBN plans) cannot accept incoming connections at all. The relay therefore offers two connection options, and can offer both at once.
+
+```mermaid
+flowchart LR
+    A["Member's phone"] -- "Option 1: Tor client, only while checking in" --> T(("Tor network"))
+    subgraph Home["Owner's home: router drops unexpected incoming connections"]
+        OS["Enigma relay<br/>Pi, PC or spare phone"]
+        RT["Home router<br/>public address + forwarded port"]
+    end
+    OS -- "onion service: outbound only" --> T
+    B["Member's phone"] -- "Option 2: direct TLS" --> RT --> OS
+```
 
 **Option 1, Tor onion service (default for home relays).** Works on any home internet with no router setup.
 
@@ -310,6 +321,24 @@ Enigma contacts only the routes in the signed relay list. Cleartext traffic stay
   - The owner's next roster tells members each other's mailbox IDs, and from then on that member can send and collect normally.
 - **Removal.** When the owner removes a member, the access list drops their relay key and the roster carries a new group relay token. Each relay then refuses that key and discards anything queued for that mailbox. As today, removal does not erase what the removed phone already holds.
 - Joining never uses the relay. A new member registers with the relays only after joining normally.
+
+
+```mermaid
+sequenceDiagram
+    participant R as Relay
+    participant O as Owner's phone
+    participant M as Member's phone
+    R->>R: First start: TLS key, onion address, one-time setup code
+    R-->>O: Setup QR, scanned in Group details, Relays
+    O->>R: Claim, signed with a new relay admin key
+    O->>M: Next ENG5 message: signed roster with relay list and group relay token
+    M->>M: Makes its relay key and mailbox ID
+    M->>R: Token only: one sealed control message for the owner (relay public key)
+    O->>R: Check-in: collects it and checks the sender is a member
+    O->>R: Signed access list now includes the member's relay key
+    O->>M: Next roster: members' mailbox IDs
+    M->>R: Registered: send and collect normally
+```
 
 ### The ERL1 link
 

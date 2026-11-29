@@ -189,7 +189,7 @@ Reset requires a fresh passphrase and the exact typed RESET, then calls Android'
 
 ## Planned: optional group relay (not implemented)
 
-A self-hosted relay is designed but **not built**; the 1.1.0 build never uses the network for messages. SYSTEM_DESIGN.md ("Planned: optional group relay") has the full design. If it is built as designed, these are the intended security properties for a group that turns it on:
+A self-hosted relay is designed but **not built**; the 1.1.0 build never uses the network for messages. SYSTEM_DESIGN.md ("Planned: optional group relay") has the full design, and the [illustrated relay page](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) ([source](docs/relay.html)) shows the setup with diagrams. If it is built as designed, these are the intended security properties for a group that turns it on:
 
 - **Layering.** The relay carries the same ENG5 packages. Its pinned TLS link (over Tor or a direct connection) is an outer layer only. Reading a message still needs the recipient's one-time keys and the group secret; forging one still needs both sender signatures. The relay never handles joining.
 - **Reaching the relay.** By default the relay is a Tor onion service, so it works behind any home router and neither side learns the other's IP address. Direct connections (forwarded port) are faster but show members' IP addresses to the relay. Tor code runs only for groups whose relay offers it, and only official Tor Project libraries are used.
