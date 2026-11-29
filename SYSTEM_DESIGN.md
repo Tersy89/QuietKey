@@ -238,7 +238,7 @@ Some groups want messages to arrive without sharing each file through Signal. Th
 Rules the design must keep:
 
 1. **Optional and per group.** A group without a relay works exactly as today. Nearby joining, remote joining by file and sharing messages through Signal, email or USB are unchanged.
-2. **Transport only; it adds a layer and replaces none.** The relay carries the same ENG5 packets, byte for byte. Messages are still sealed to each recipient's one-time keys and the group secret, and signed with Ed25519 + ML-DSA-65. The relay link's own encryption (TLS, optionally inside WireGuard) is an extra outer layer and never stands in for ENG5 encryption. This is the same rule as joining, where a transport key never stands in for the recipient-encrypted invitation.
+2. **Transport only; it adds a layer and replaces none.** The relay carries the same ENG5 packets, byte for byte. Messages are still sealed to each recipient's one-time keys and the group secret, and signed with Ed25519 + ML-DSA-65. The relay link's own encryption (TLS, carried over Tor or a direct connection) is an extra outer layer and never stands in for ENG5 encryption. This is the same rule as joining, where a transport key never stands in for the recipient-encrypted invitation.
 3. **Never part of joining or trust.** Invitations still go in person or by passphrase-checked file. The relay is never a key directory. It cannot add members, change the roster or vouch for anyone.
 4. **Forward, don't store.** The relay keeps a message only until the recipient's phone has collected it, and drops anything uncollected after a hold time the owner sets. By default it holds messages in memory only. The sender's phone, not the relay, is responsible for a message until delivery is confirmed.
 5. **Manual sharing always remains.** Every message can still be shared by hand. If no relay delivers a message, Enigma offers to share it through Signal or another app instead.
@@ -251,20 +251,54 @@ Rules the design must keep:
 | Relay core (pure Java 17, no Android dependency) | ERL1 link protocol, admission, per-mailbox queues, hold-time expiry, quotas, push wake-ups. Shared by every way of running a relay, and tested by JVM unit tests like the existing protocol classes. |
 | `enigma-relay.jar` | Standalone relay for Windows, macOS, Linux and Raspberry Pi (any Java 17 runtime). Also shipped as a Docker image. Prints a setup QR on first start. |
 | Enigma "relay mode" (later stage) | The same core inside the Enigma app, running as a foreground service on a spare phone kept plugged in on home Wi-Fi. |
+| Tor support (optional) | The relay's onion service and the app's Tor client for check-ins, using the Tor Project's official libraries. They start only for relays that offer a Tor route. |
 | App: relay client | Relay settings (owner), registration, outbox, check-ins, receipts and message status in the app. |
 
 ### How phones reach a relay
 
-- **Default: the internet with a pinned TLS 1.3 connection.** The relay has its own long-term TLS key. Its SHA-256 public-key pin travels in the owner-signed relay list, so phones accept only that key and never rely on certificate authorities. The relay needs a reachable address: a cloud server, or a home router with one port forwarded.
-- **Optional: WireGuard in front.** The owner can put the relay behind a WireGuard server, for example on the same Pi, so it is not exposed to the internet. Members then use the official WireGuard app with a config the owner gives them, and the relay list holds the tunnel address. Enigma itself does not embed WireGuard. Android allows one VPN at a time, so this clashes with any other VPN a member uses; the guide will say so.
-- **A phone used as a relay** must be on Wi-Fi with a forwarded port, or behind WireGuard, because mobile networks normally block incoming connections. It must stay plugged in with battery optimisation off.
-- Enigma contacts only the hosts in the signed relay list. Cleartext traffic stays forbidden.
+Phones and the relay both sit behind home routers. A router lets connections go **out** but drops unexpected incoming ones, so a relay at home can only be reached if something makes it reachable. This is the same limit as hosting an OpenVPN server at home. Many home connections (CGNAT, common on 5G, fixed-wireless and some NBN plans) cannot accept incoming connections at all. The relay therefore offers two connection options, and can offer both at once.
+
+**Option 1, Tor onion service (default for home relays).** Works on any home internet with no router setup.
+
+- The relay runs a Tor onion service. It makes only **outbound** connections into the Tor network, so CGNAT and firewalls do not matter, and gets a permanent `.onion` address derived from its own public key.
+- Phones act only as Tor clients, and only while checking in. They host nothing and stay connected to nothing.
+- A phone and the relay meet at a Tor rendezvous point, with three Tor hops on each side. Neither learns the other's IP address, and Tor servers see only encrypted traffic.
+- Costs:
+  - a few seconds (sometimes up to about 30) to connect at each check-in, and slower large files;
+  - roughly 10 to 20 MB more app size;
+  - Tor is blocked on some networks (Tor bridges are a later option);
+  - Enigma depends on the Tor network to carry relay traffic.
+
+**Option 2, direct (faster, needs setup).** For relays whose internet has a real public address.
+
+- The owner forwards one port on the router to the relay, using UPnP when the router allows it. Dynamic DNS gives a stable name if the address changes.
+- Phones connect straight to it, with nothing in between.
+- The relay sees members' IP addresses.
+
+**Both options:**
+
+- The link is TLS 1.3 to the relay's own long-term key. Its SHA-256 public-key pin travels in the owner-signed relay list, and phones accept only that key, never certificate authorities. On Tor, the `.onion` address authenticates the relay as well.
+- Neither option replaces ENG5 encryption.
+- Each relay entry lists the routes it offers, an onion address and/or a host and port, and phones try them in that order. The relay screen shows **Connected via Tor** or **Connected directly**.
+
+**Bring your own network.** Owners who already run WireGuard or Tailscale can put the relay behind it and list its tunnel address as a direct route. Enigma does not embed these. Android allows one VPN at a time, so members using one cannot also use another VPN; the guide will say so. A cloud server with a public address is the option for owners with no home device.
+
+**Phone as relay.** A spare phone works with the Tor option on any Wi-Fi. On mobile data it can only use Tor. It must stay plugged in with battery optimisation off.
+
+**Tor is used openly.**
+
+- No Tor code runs unless a group's relay offers a Tor route. A group without a relay, or with a direct-only relay, never starts Tor.
+- Only the Tor Project's official libraries are used: the Android Tor library in the app, and the official Tor build or its Java binding in the relay. Versions are pinned and recorded in VERIFICATION.txt.
+- What Tor is for, what it hides and what it costs is stated here, in SECURITY.md and in the user guide.
+- Some workplace device management, firewalls or Windows antivirus may flag Tor. This is documented rather than hidden.
+
+Enigma contacts only the routes in the signed relay list. Cleartext traffic stays forbidden.
 
 ### Setting up a relay (owner)
 
-1. Run the relay. On first start it creates its TLS key and a one-time setup code, and shows both as a QR code (terminal, web page on localhost, or the relay-mode screen).
+1. Run the relay. On first start it creates its TLS key, its onion address (unless Tor is turned off) and a one-time setup code. It shows them as a QR code, in the terminal, on a web page on localhost or on the relay-mode screen. The owner may add a direct route (host and port) if the router has a public address.
 2. On the owner's phone: Group details → **Relays → Add relay**, then scan the QR. The owner's phone claims the relay by signing the setup challenge with a new **relay admin key**, created for that group and kept in the vault. From then on the relay accepts configuration only from that key.
-3. The owner sets the relay's label, its address (and WireGuard address, if any) and the **hold time**: default 7 days, maximum 30 days.
+3. The owner sets the relay's label, its routes and the **hold time**: default 7 days, maximum 30 days.
 4. A group can list **up to four relays**. The list (address, port, TLS pin and label for each) becomes part of the owner-signed roster at a new revision. It reaches members inside the roster carrier of the owner's next ENG5 message, the same way roster updates travel today.
 
 ### Member access and mailboxes
@@ -350,7 +384,7 @@ Each person chooses how their phone checks in, per device:
 
 ### What the relay operator can and cannot learn or do (planned)
 
-- **Can see:** members' IP addresses (or WireGuard addresses), the timing and size of every package, and which pseudonymous mailbox sends to which inside the group. With pushes enabled, it also sees push endpoints.
+- **Can see:** the timing and size of every package, members' IP addresses on direct routes (not on Tor, where it sees only Tor traffic), and which pseudonymous mailbox sends to which inside the group. With pushes enabled, it also sees push endpoints.
 - **Cannot:** read any message or receipt, forge a message, forge a Delivered or Read receipt, add a member, change the roster, or learn names or identity fingerprints.
 - **A malicious or broken relay can:**
   - drop, delay or withhold messages, which is handled by outbox retries, other relays and the Share fallback;
@@ -367,7 +401,8 @@ Each person chooses how their phone checks in, per device:
 | R1 | Relay core and `enigma-relay.jar`: ERL1, admission, queues, hold time, memory mode | JVM tests with simulated clients: auth, wrong pin, unregistered limits, DONE deletes, expiry, quotas, access-list signature |
 | R2 | App: relay list in the signed roster, owner setup by QR, registration, outbox, **Check now** | Relay on the PC with two disposable emulators (reached at 10.0.2.2); a message delivered both ways; Signal sharing still works |
 | R3 | Background check-ins, locked-phone inbox, receipts and status ticks | Emulator: locked collection, Delivered after unlock, Read on and off |
-| R4 | UnifiedPush wake-ups | Emulator with a local ntfy server |
+| R4 | Tor route: onion service in the relay, Tor client in the app | Emulator behind the PC's NAT reaches a home relay via Tor only; connect time and battery measured on the owner's phone; no Tor code runs for a direct-only relay |
+| R4b | UnifiedPush wake-ups | Emulator with a local ntfy server |
 | R5 | Multiple relays, removal and token rotation, disk spool, Docker image, Enigma relay mode | One relay stopped mid-test; removed member refused; owner's physical-phone check |
 | R6 | User guide, security overview, README | Documentation checked against code |
 
@@ -375,7 +410,7 @@ Each stage updates this document, SECURITY.md, TESTING.md and VERIFICATION.txt i
 
 ## Change log
 
-- Proposal / 29 November 2026: optional self-hosted group relay designed for owner approval (transport only over pinned TLS, optional WireGuard; forward-and-forget queues; owner-signed relay list and access list; outbox with multiple relays; signed receipts; per-person check-ins with UnifiedPush). Not implemented; the build remains 1.1.0.
+- Proposal / 29 November 2026: optional self-hosted group relay designed for owner approval (transport only over pinned TLS, reached through a Tor onion service by default or directly with a forwarded port; forward-and-forget queues; owner-signed relay list and access list; outbox with multiple relays; signed receipts; per-person check-ins with UnifiedPush). Not implemented; the build remains 1.1.0.
 - 1.1.0 / 27 November 2026 (documentation): forward-secrecy scope written out (captured copies are protected; the readable vault history, unopened messages and backup-key messages are not); README claim corrected; refill limits stated; identity exchange, replay log and joining-file opening brought in line with 1.1.0 code. No code change.
 - 1.1.0 / 31 October 2026: remote joining by file (Signal or any app). Request and invitation carry an EJP1 HMAC tag keyed by PBKDF2 of a passphrase agreed by voice; remote requests last seven days (nearby stays five minutes); files are shared through the share sheet and open from other apps; the confirmation file is gone (first message confirms). New JoinPhrase class and Vault.joiningKey; QKJ4/QKG4 formats unchanged apart from the accepted lifetime.
 - 1.0.0 / 30 October 2026 (documentation): SYSTEM_DESIGN.md and SECURITY.md rewritten to describe only the 1.0.0 design; the 0.6.0 RSA, QKD3/file-v3 and QKJ1/QKG2/QKA1 sections were removed (they remain in git history).

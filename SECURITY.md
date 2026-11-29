@@ -191,13 +191,14 @@ Reset requires a fresh passphrase and the exact typed RESET, then calls Android'
 
 A self-hosted relay is designed but **not built**; the 1.1.0 build never uses the network for messages. SYSTEM_DESIGN.md ("Planned: optional group relay") has the full design. If it is built as designed, these are the intended security properties for a group that turns it on:
 
-- **Layering.** The relay carries the same ENG5 packages. Its pinned TLS link (and optional WireGuard) is an outer layer only. Reading a message still needs the recipient's one-time keys and the group secret; forging one still needs both sender signatures. The relay never handles joining.
-- **What the operator learns.** Members' IP addresses, the timing and size of packages, and which pseudonymous mailbox sends to which within the group. Not names, fingerprints or content.
+- **Layering.** The relay carries the same ENG5 packages. Its pinned TLS link (over Tor or a direct connection) is an outer layer only. Reading a message still needs the recipient's one-time keys and the group secret; forging one still needs both sender signatures. The relay never handles joining.
+- **Reaching the relay.** By default the relay is a Tor onion service, so it works behind any home router and neither side learns the other's IP address. Direct connections (forwarded port) are faster but show members' IP addresses to the relay. Tor code runs only for groups whose relay offers it, and only official Tor Project libraries are used.
+- **What the operator learns.** Members' IP addresses on direct routes (not on Tor), the timing and size of packages, and which pseudonymous mailbox sends to which within the group. Not names, fingerprints or content.
 - **What the operator can do.** Drop, delay or replay packages and falsely claim "Sent". Replays are refused by the opened-message log; losses are covered by the sender's outbox, other relays and sharing by hand. It cannot forge messages or Delivered/Read receipts, which are signed ENG5 messages, or add members, which needs the owner-signed roster.
 - **Storage.** Packages are held only until collected, up to the owner's hold time (default 7 days, maximum 30), in memory unless the operator chooses a ciphertext disk spool.
 - **Locked phones.** Background collection only downloads ciphertext. Opening, key deletion and receipts happen after unlock, so the forward-secrecy table is unchanged: a collected but unopened message is in the "not yet opened" row.
 - **Push.** UnifiedPush wake-ups carry no content; the distributor (ideally the owner's own ntfy) sees wake-up timing. Firebase is not used.
-- **Remaining limits.** The TLS key exchange may be classical, so recorded relay traffic exposes link metadata to a future quantum attacker, not message content. A stolen phone's relay key can collect that member's ciphertext until the owner removes them. A group with a relay no longer has the "never uses the network" property.
+- **Remaining limits.** The Tor network carries relay traffic for groups that use it and is blocked on some networks. The TLS key exchange may be classical, so recorded relay traffic exposes link metadata to a future quantum attacker, not message content. A stolen phone's relay key can collect that member's ciphertext until the owner removes them. A group with a relay no longer has the "never uses the network" property.
 
 ## Limits that remain
 
