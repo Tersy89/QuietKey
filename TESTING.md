@@ -37,6 +37,15 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## 2.0.1 - fixes from the first test
+
+1. Send by Signal, then press Back in Signal without choosing a chat. Enigma is still unlocked and shows the chat, then asks "Did it send?". Choose No: the message is gone and its text is back in the composer.
+2. Send by Signal and send it for real. On return choose Yes: the bubble shows "↗ Signal" without "not confirmed". Choose Not sure on another: it shows "not confirmed"; tapping it asks again.
+3. Stay in Signal more than two minutes, or turn the screen off: Enigma is locked on return.
+4. Send by button under the composer: change the route; tick "Make it my default for all chats"; another chat shows "(default)". Device → Default way to send → Ask each time: chats without their own choice ask again.
+5. Long-press a sent bubble: It was sent, Send again another way, Delete from this phone.
+6. Device → Relay server → Scan the relay's QR code (relay running on a computer on the same Wi-Fi). Test connection says "Relay reached". With the relay stopped, it says it couldn't reach the address. If Windows Firewall blocks Java, it fails the same way.
+
 ## Chat 2.0 - priority phone checks
 
 Install 2.0.0 on every phone in the test group first (1.x and 2.0 can't open each other's messages).
@@ -147,7 +156,9 @@ Update both phones to 0.5.0 (installs over 0.4.4; same debug signer). Owner crea
 
 ## README screenshots
 
-MessageRecordTest (instrumentation, runs by default and touches no vault or keys) checks that a history record saved by 1.1.0 still reads after the 2.0.0 upgrade and that the 2.0.0 fields survive saving.
+MessageRecordTest (instrumentation, runs by default and touches no vault or keys) checks that a history record saved by 1.1.0 still reads after the 2.0.0 upgrade (and counts as sent), and that the 2.0.0 fields and the 2.0.1 "not confirmed" state survive saving.
+
+RelayLinkTest (JVM) checks the relay setting: the setup link the relay prints is parsed strictly (damaged prefix, port, pin, code, host or duplicate fields refused; a blank host needs an address), and Test connection reaches the real relay program over pinned TLS 1.3 on localhost without using the setup code, refuses a relay whose key does not match, and reports an unreachable address plainly.
 
 docs/screenshots comes from ScreenshotTest. It is opt-in and emulator-only, and needs a fresh installation. It seeds demo members (Sam, Jordan) and genuinely encrypted demo messages, then renders the real screens from inside the app, because FLAG_SECURE blocks screen capture. Run it on a disposable emulator only:
 

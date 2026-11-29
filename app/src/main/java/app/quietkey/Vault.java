@@ -43,6 +43,8 @@ public final class Vault implements AutoCloseable {
     public final LinkedHashMap<String,JoiningFlow.Invitation> invitationCache=new LinkedHashMap<>();
     /** 2.0.0: how each conversation sends by default (group id + newline + conversation key → route), when the owner chose Remember. */
     public final LinkedHashMap<String,String> routes=new LinkedHashMap<>();
+    /** 2.0.1: the route for chats without their own choice ("" = ask), and the relay server's setup link ("" = none; one relay for every group). */
+    public String defaultRoute="",relay="";
     public Vault(Context context) throws Exception {
         this(context,null);
     }
@@ -65,9 +67,9 @@ public final class Vault implements AutoCloseable {
     /** Key for one history file: readable content is only ever stored encrypted under the master key. */
     public synchronized byte[] historyKey(String file) throws Exception { live(); if(master==null)throw new IllegalStateException("Set an app password first"); return Protocol.hkdf(master,file.getBytes(StandardCharsets.UTF_8),"Enigma/history-file/v1".getBytes(StandardCharsets.UTF_8)); }
     /** 0.6.0 → 0.7.0: after explicit confirmation, replace the RSA-era groups and history with a fresh start. */
-    public synchronized void startFresh() { live(); legacy=false; legacyRoot=null; for(Protocol.Group g:groups)Arrays.fill(g.seed,(byte)0); groups.clear(); history.clear(); routes.clear(); joiningRequest=""; joiningKey=""; pendingInvites.clear(); invitationCache.clear(); personalGroupId=null; setupCompleted=false; setupCapturedAt=0; if(identity!=null)identity.destroy(); identity=null; pools.destroy(); pools=new KeyPools(); }
+    public synchronized void startFresh() { live(); legacy=false; legacyRoot=null; for(Protocol.Group g:groups)Arrays.fill(g.seed,(byte)0); groups.clear(); history.clear(); routes.clear(); defaultRoute=""; relay=""; joiningRequest=""; joiningKey=""; pendingInvites.clear(); invitationCache.clear(); personalGroupId=null; setupCompleted=false; setupCapturedAt=0; if(identity!=null)identity.destroy(); identity=null; pools.destroy(); pools=new KeyPools(); }
     public synchronized byte[] copyMaster(){live();if(master==null)throw new IllegalStateException("Set an app password first");return master.clone();}
-    @Override public synchronized void close(){closed=true;if(master!=null)Arrays.fill(master,(byte)0);master=null;for(Protocol.Group g:groups)Arrays.fill(g.seed,(byte)0);groups.clear();history.clear();routes.clear();joiningRequest="";joiningKey="";pendingInvites.clear();invitationCache.clear();pairingUsed.clear();if(identity!=null)identity.destroy();identity=null;pools.destroy();legacyRoot=null;}
+    @Override public synchronized void close(){closed=true;if(master!=null)Arrays.fill(master,(byte)0);master=null;for(Protocol.Group g:groups)Arrays.fill(g.seed,(byte)0);groups.clear();history.clear();routes.clear();defaultRoute="";relay="";joiningRequest="";joiningKey="";pendingInvites.clear();invitationCache.clear();pairingUsed.clear();if(identity!=null)identity.destroy();identity=null;pools.destroy();legacyRoot=null;}
     private SecretKey storageKey() throws Exception { return (SecretKey) ks.getKey(STORAGE, null); }
     private void load() throws Exception {
         byte[] bytes = file.readFully();
@@ -118,6 +120,8 @@ public final class Vault implements AutoCloseable {
         if(messages!=null){if(messages.length()>200)throw new SecurityException("Message history too large");for(int i=0;i<messages.length();i++)history.add(MessageRecord.read(messages.getJSONObject(i)));}
         JSONObject savedRoutes=root.optJSONObject("routes");
         if(savedRoutes!=null){if(savedRoutes.length()>1000)throw new SecurityException("Too many saved routes");for(Iterator<String> k=savedRoutes.keys();k.hasNext();){String key=k.next();routes.put(key,savedRoutes.getString(key));}}
+        defaultRoute=root.optString("defaultRoute","");if(defaultRoute.length()>16)defaultRoute="";
+        relay=root.optString("relay","");if(relay.length()>600)relay="";
     }
     public synchronized void save() throws Exception {
         live();
@@ -141,7 +145,7 @@ public final class Vault implements AutoCloseable {
         JSONObject invitations=new JSONObject();for(Map.Entry<String,JoiningFlow.Invitation> entry:invitationCache.entrySet()){JoiningFlow.Invitation item=entry.getValue();JSONObject value=new JSONObject();value.put("request",item.request);value.put("group",item.group);value.put("member",item.member);value.put("packet",item.packet);value.put("expires",item.expires);value.put("revision",item.revision);invitations.put(entry.getKey(),value);}root.put("invitationCache",invitations);
         root.put("joiningRequest",joiningRequest);root.put("joiningKey",joiningKey);root.put("pairingUsed",new JSONArray(new ArrayList<>(pairingUsed)));root.put("pendingInvites",new JSONObject(pendingInvites));
         JSONArray messages=new JSONArray();for(MessageRecord message:history)messages.put(message.json());root.put("history",messages);
-        root.put("routes",new JSONObject(routes));
+        root.put("routes",new JSONObject(routes));root.put("defaultRoute",defaultRoute);root.put("relay",relay);
         write(root);
     }
     private void write(JSONObject root) throws Exception {

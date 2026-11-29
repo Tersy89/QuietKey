@@ -20,7 +20,7 @@ public final class MessageRecordTest {
         JSONObject old=new JSONObject();old.put("id","abc/bob");old.put("group","g");old.put("sender","me");old.put("recipient","bob");old.put("kind","file");old.put("payload",PAYLOAD);
         old.put("name",Inbox.TEXT_NAME);old.put("mime",Inbox.TEXT_MIME);old.put("packet","");old.put("created",5L);old.put("expires",0L);old.put("outgoing",true);old.put("reduced",false);
         MessageRecord r=MessageRecord.read(old);
-        assertEquals(Collections.singletonList("bob"),r.to);assertFalse(r.everyone);assertTrue(r.mentions.isEmpty());assertEquals("",r.route);
+        assertEquals(Collections.singletonList("bob"),r.to);assertFalse(r.everyone);assertTrue(r.mentions.isEmpty());assertEquals("",r.route);assertTrue("1.x records count as sent",r.confirmed);
         assertEquals("bob",Inbox.key(r,"me"));
     }
     @Test public void newFieldsSurviveSaving()throws Exception{
@@ -28,6 +28,7 @@ public final class MessageRecordTest {
         MessageRecord back=MessageRecord.read(new JSONObject(r.json().toString()));
         assertEquals(r.to,back.to);assertTrue(back.everyone);assertEquals(r.mentions,back.mentions);assertEquals(MessageRecord.ROUTE_SIGNAL,back.route);assertTrue(back.reduced);
         assertEquals(Inbox.EVERYONE,Inbox.key(back,"me"));
-        assertEquals(MessageRecord.ROUTE_EMAIL,back.withRoute(MessageRecord.ROUTE_EMAIL).route);
+        assertEquals(MessageRecord.ROUTE_EMAIL,back.withRoute(MessageRecord.ROUTE_EMAIL).route);assertTrue(back.confirmed);
+        MessageRecord waiting=r.with(MessageRecord.ROUTE_SIGNAL,false);assertFalse(MessageRecord.read(new JSONObject(waiting.json().toString())).confirmed);
     }
 }

@@ -77,7 +77,11 @@ public final class MainActivity extends FragmentActivity {
     private SensorEventListener motion;
     private ActivityResultLauncher<Intent> capture,saveFile,exportJoin;
     private ActivityResultLauncher<String[]> openFile,importJoin,permissions;
-    private ActivityResultLauncher<ScanOptions> qrScanner;
+    private ActivityResultLauncher<ScanOptions> qrScanner,relayScanner;
+    /** 2.0.1: a message just handed to another app, waiting for the owner to say whether it went; and the typed text to put back if it didn't. */
+    private MessageRecord pendingHandover;private android.text.SpannableStringBuilder pendingDraft;private boolean handingOver;
+    /** How long Enigma stays unlocked while a message is being handed to Signal, email or another app. */
+    private static final long HANDOVER=120000;
     private interface Job<T>{T run()throws Exception;}
     private interface Success<T>{void run(T result)throws Exception;}
 
@@ -97,6 +101,7 @@ public final class MainActivity extends FragmentActivity {
             returnedFromHandoff();if(vault==null){if(digest!=null)Arrays.fill(digest,(byte)0);error("Unlock and start camera capture again.");return;}captured(digest);
         });
         qrScanner=registerForActivityResult(new ScanContract(),result->{returnedFromHandoff();String code=result.getContents();if(code!=null&&vault!=null&&nearbyJoin!=null&&!nearbyJoin.closed()&&nearbyJoin.recipient())nearbyJoin.bootstrap(code);});
+        relayScanner=registerForActivityResult(new ScanContract(),result->{returnedFromHandoff();String code=result.getContents();if(code!=null&&vault!=null)saveRelay(code,null);});
         permissions=registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(),granted->{returnedFromHandoff();Runnable next=afterPermission;afterPermission=null;if(vault==null||next==null)return;
             if(!granted.isEmpty()&&!granted.containsValue(false))next.run();else error(Build.VERSION.SDK_INT>=33?"Enigma needs Nearby devices permission to run its joining hotspot. Use Same Wi-Fi or By Signal or file instead.":"Android requires Location permission (and Location turned on) for the joining hotspot. Use Same Wi-Fi or By Signal or file instead.");});
         importJoin=registerForActivityResult(new ActivityResultContracts.OpenDocument(),uri->{returnedFromHandoff();if(uri!=null&&vault!=null)importedJoinFile(uri);});
@@ -139,11 +144,11 @@ public final class MainActivity extends FragmentActivity {
         String[] tabs={"messages","groups","identity"},names={"Chats","Groups","Device"};
         for(int i=0;i<tabs.length;i++){
             String tab=tabs[i];Button b=button(names[i],()->{page=tab;render();});b.setTextSize(12);b.setMinWidth(0);b.setMinimumWidth(0);b.setPadding(0,0,0,0);
-            boolean active=tab.equals(page) || (tab.equals("messages") && (page.equals("chat") || page.equals("new-chat") || page.equals("receive") || page.equals("viewer"))) || (tab.equals("groups") && (page.equals("members") || page.equals("group-details"))) || (tab.equals("identity") && page.equals("security"));
+            boolean active=tab.equals(page) || (tab.equals("messages") && (page.equals("chat") || page.equals("new-chat") || page.equals("receive") || page.equals("viewer"))) || (tab.equals("groups") && (page.equals("members") || page.equals("group-details"))) || (tab.equals("identity") && (page.equals("security") || page.equals("relay")));
             b.setTextColor(active?BG:MUTED);b.setBackground(shape(active?GREEN:CARD,12,0));
             LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,dp(46),1);p.setMargins(dp(2),0,dp(2),0);nav.addView(b,p);
         }
-        switch(page){case "chat":chat();break;case "new-chat":newChatPage();break;case "receive":receive();break;case "viewer":viewer();break;case "groups":groups();break;case "members":memberList();break;case "group-details":groupDetails();break;case "security":securitySettings();break;case "identity":identity();break;default:page="messages";messages();}
+        switch(page){case "chat":chat();break;case "new-chat":newChatPage();break;case "receive":receive();break;case "viewer":viewer();break;case "groups":groups();break;case "members":memberList();break;case "group-details":groupDetails();break;case "security":securitySettings();break;case "relay":relayPage();break;case "identity":identity();break;default:page="messages";messages();}
         if("chat".equals(page))scroll.post(()->scroll.fullScroll(View.FOCUS_DOWN));else scroll.post(()->scroll.scrollTo(0,0));
     }
     private void setup() {
@@ -190,10 +195,46 @@ public final class MainActivity extends FragmentActivity {
         note(vault.setupCapturedAt>0?"Device setup complete":"Device setup pending");
         body.addView(primary("How to use Enigma",this::guide));
         body.addView(button("Security & unlock",()->{page="security";render();}));
+        body.addView(button("Default way to send: "+(validRoute(vault.defaultRoute)?routeTitle(vault.defaultRoute):"ask each time"),this::defaultRoutePicker));
+        body.addView(button(vault.relay.isEmpty()?"Relay server: not set":"Relay server: "+relayAddress(),()->{page="relay";render();}));
         body.addView(button("My fingerprint",()->transientDialog=new AlertDialog.Builder(this).setTitle("My device fingerprint").setMessage(pretty(ownId)+"\n\nJoining shows check codes; compare this only if someone asks for it.").setPositiveButton("OK",null).show()));
         body.addView(button("Rename this device",()->editName("Device name",vault.deviceName,40,value->work(()->{vault.deviceName=value;for(Protocol.Group g:vault.groups)g.memberNames.put(ownId,value);persist();return true;},ok->render()))));
         if(vault.personalGroupId==null)body.addView(button("Create starter group with camera",()->{pendingName=vault.deviceName;capturePurpose="setup";beginHandoff();capture.launch(new Intent(this,CameraActivity.class).putExtra("purpose","setup"));}));
         body.addView(button("Reset app & delete local data",()->reauth("Confirm reset",this::confirmReset)));
+    }
+    /**
+     * 2.0.1: one relay server for this phone, used for every group (owner request). Only saving it
+     * and a connection check exist; messages don't travel through it until stage R2.
+     */
+    private RelayLink savedRelay(){try{return vault.relay.isEmpty()?null:RelayLink.parse(vault.relay);}catch(RuntimeException e){return null;}}
+    private String relayAddress(){RelayLink l=savedRelay();return l==null?"damaged, set it again":l.address();}
+    private void relayPage(){
+        title("Relay server");body.addView(button("Back to device",()->{page="identity";render();}));
+        note("A relay is a small server of your own (a computer, a Raspberry Pi or a spare phone) that will pass Enigma messages between phones. It is one setting for this phone and serves all your groups.");
+        RelayLink l=savedRelay();
+        if(l==null){
+            body.addView(primary("Scan the relay's QR code",()->{beginHandoff();relayScanner.launch(new ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the relay's setup QR").setBeepEnabled(false).setOrientationLocked(true).setCaptureActivity(SecureCaptureActivity.class));}));
+            body.addView(button("Paste the setup link",()->editName("Paste the setup link (enigma-relay:1?…)","",600,value->saveRelay(value,null))));
+            note("Start enigma-relay on the computer. It shows a QR code and an enigma-relay:1?… link.");
+        }else{
+            body.addView(label("RELAY",10,GREEN));body.addView(label(l.address(),18,WHITE));
+            TextView pin=label("Key pin "+l.pinText(),12,MUTED);pin.setTextIsSelectable(true);body.addView(pin);
+            note("The pin must match the one the relay printed. Enigma only ever talks to the relay with this key.");
+            body.addView(primary("Test connection",()->testRelay(l)));
+            body.addView(button("Change relay",()->editName("Paste the new setup link","",600,value->saveRelay(value,null))));
+            body.addView(button("Remove relay",()->transientDialog=new AlertDialog.Builder(this).setTitle("Remove this relay?").setMessage("Enigma forgets "+l.address()+". The relay itself keeps running.").setNegativeButton("Keep",null).setPositiveButton("Remove",(d,w)->work(()->{vault.relay="";persist();return true;},ok->render())).show()));
+        }
+        body.addView(label("NOT YET",10,GREEN));
+        note("This version can check that it reaches your relay, but it doesn't send messages through it yet. Sending by relay, with delivered and read ticks, is the next stage. Until then, send by Signal, email or another app.");
+    }
+    private void saveRelay(String text,String host){
+        RelayLink l;try{l=RelayLink.parseAllowingBlankHost(text,host);}catch(IllegalArgumentException e){error(e.getMessage());return;}
+        if(l==null){editName("The link has no address. Type the relay computer's address (e.g. 192.168.1.20)","",253,h->saveRelay(text,h));return;}
+        RelayLink saved=l;work(()->{vault.relay=saved.toLink();persist();return true;},ok->{page="relay";render();testRelay(saved);});
+    }
+    private void testRelay(RelayLink l){
+        work(()->{try{l.probe(8000);return "";}catch(IOException e){return e.getMessage()==null?"The connection failed":e.getMessage();}},
+            failure->transientDialog=new AlertDialog.Builder(this).setTitle(failure.isEmpty()?"Relay reached":"Relay not reached").setMessage(failure.isEmpty()?"Enigma reached the relay at "+l.address()+" over TLS 1.3, and its key matches the setup QR. Nothing was sent.":failure).setPositiveButton("OK",null).show());
     }
     private void securitySettings(){
         title("Security & unlock");body.addView(button("Back to device",()->{page="identity";render();}));
@@ -531,11 +572,11 @@ public final class MainActivity extends FragmentActivity {
             file.addView(tight(label("📄",20,GREEN)));TextView fn=tight(label(Inbox.typed(r.name,r.mime)?"Long message · tap to read":r.name,15,WHITE));fn.setPadding(dp(8),0,0,0);file.addView(fn);b.addView(file);}
         StringBuilder meta=new StringBuilder(DateFormat.getTimeInstance(DateFormat.SHORT).format(new Date(r.createdAt)));
         if(r.expiresAt>0)meta.insert(0,"⏱ ");
-        if(mine)meta.append("  ").append(routeMark(r.route));
+        if(mine)meta.append("  ").append(routeMark(r.route)).append(r.confirmed?"":" · not confirmed");
         if(r.reduced)meta.append("  ⚠");
         TextView m=tight(label(meta.toString(),11,MUTED));m.setGravity(Gravity.END);b.addView(m,new LinearLayout.LayoutParams(-1,-2));
-        if(expired(r))b.setAlpha(.5f);else{b.setClickable(true);b.setOnClickListener(v->openHistory(r));if(mine)b.setOnLongClickListener(v->{shareHistory(r);return true;});}
-        b.setContentDescription((mine?"You":memberName(g,r.sender))+": "+(body!=null?shownText(g,r):r.kind.equals("once")?"view-once message":r.name)+(mine?", "+routeWords(r.route):""));
+        if(expired(r))b.setAlpha(.5f);else{b.setClickable(true);b.setOnClickListener(v->{if(mine&&!r.confirmed)confirmSent(r,null,null);else openHistory(r);});if(mine)b.setOnLongClickListener(v->{messageActions(r);return true;});}
+        b.setContentDescription((mine?"You":memberName(g,r.sender))+": "+(body!=null?shownText(g,r):r.kind.equals("once")?"view-once message":r.name)+(mine?", "+routeWords(r.route)+(r.confirmed?"":", not confirmed"):""));
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-2,-2);p.gravity=mine?Gravity.END:Gravity.START;p.setMargins(mine?dp(56):0,dp(3),mine?0:dp(56),dp(3));b.setLayoutParams(p);b.setMinimumWidth(dp(96));return b;
     }
     /** Honest status: Enigma can't see past a hand-over to another app, so no delivered or read ticks here (those need the planned relay). */
@@ -570,12 +611,31 @@ public final class MainActivity extends FragmentActivity {
             public void afterTextChanged(android.text.Editable s){draft=new android.text.SpannableStringBuilder(s);}});
         LinearLayout.LayoutParams ep=new LinearLayout.LayoutParams(0,-2,1);ep.setMargins(dp(6),0,dp(6),0);row.addView(e,ep);message=e;
         Button send=iconButton("➤","Send",()->sendMessage(null));send.setTextColor(BG);send.setBackground(shape(GREEN,22,0));
-        send.setOnLongClickListener(v->{chooseRoute("Send this message by",true,this::sendMessage);return true;});row.addView(send);
+        send.setOnLongClickListener(v->{routeDialog("Send this message by",effectiveRoute(g,key),true,false,false,sendUri==null,(route,chat,asDefault)->{applyRoute(g,key,route,chat,asDefault);sendMessage(route);});return true;});row.addView(send);
         composer.addView(row);
-        TextView hint=tight(label(routeHint(g,key),11,MUTED));hint.setGravity(Gravity.CENTER);composer.addView(hint,new LinearLayout.LayoutParams(-1,-2));
+        String way=effectiveRoute(g,key);boolean own=validRoute(vault.routes.get(g.id+"\n"+key));
+        Button chip=pill(way==null?"Send by: choose ▾":"Send by: "+routeTitle(way)+(own?"":" (default)")+" ▾",()->chatRoutePicker(g,key));chip.setTextSize(12);chip.setContentDescription(way==null?"Choose how this chat sends":"This chat sends by "+routeTitle(way)+". Tap to change.");
+        LinearLayout.LayoutParams cp=new LinearLayout.LayoutParams(-2,dp(34));cp.gravity=Gravity.CENTER_HORIZONTAL;cp.setMargins(0,dp(4),0,0);composer.addView(chip,cp);
     }
-    private String routeHint(Protocol.Group g,String key){String r=vault.routes.get(g.id+"\n"+key);return r==null?"Long-press send to choose Signal, email or another app":"Sends by "+routeName(r)+" · long-press send to change";}
-    private static String routeName(String route){switch(route){case MessageRecord.ROUTE_SIGNAL:return "Signal";case MessageRecord.ROUTE_EMAIL:return "email";case MessageRecord.ROUTE_TEXT:return "text";default:return "share sheet";}}
+    /** This chat's own route, else the default from Device settings, else none (ask). Signal or email are skipped when no longer installed. */
+    private String effectiveRoute(Protocol.Group g,String key){String own=vault.routes.get(g.id+"\n"+key);if(validRoute(own))return own;return validRoute(vault.defaultRoute)?vault.defaultRoute:null;}
+    private boolean validRoute(String r){
+        if(r==null||r.isEmpty())return false;
+        if(r.equals(MessageRecord.ROUTE_SIGNAL))return signalInstalled();if(r.equals(MessageRecord.ROUTE_EMAIL))return emailAvailable();
+        return r.equals(MessageRecord.ROUTE_SHARE)||r.equals(MessageRecord.ROUTE_TEXT);
+    }
+    private static String routeTitle(String route){switch(route){case MessageRecord.ROUTE_SIGNAL:return "Signal";case MessageRecord.ROUTE_EMAIL:return "Email";case MessageRecord.ROUTE_TEXT:return "Copy as text";default:return "Other app";}}
+    /** route null = ask each time. */
+    private void applyRoute(Protocol.Group g,String key,String route,boolean forChat,boolean asDefault){
+        if(asDefault){vault.defaultRoute=route==null?"":route;vault.routes.remove(g.id+"\n"+key);return;}
+        if(forChat){if(route==null)vault.routes.remove(g.id+"\n"+key);else vault.routes.put(g.id+"\n"+key,route);}
+    }
+    private void chatRoutePicker(Protocol.Group g,String key){
+        routeDialog("How "+chatName(g,key)+" sends",effectiveRoute(g,key),false,true,true,true,(route,chat,asDefault)->work(()->{applyRoute(g,key,route,true,asDefault);persist();return true;},ok->render()));
+    }
+    private void defaultRoutePicker(){
+        routeDialog("Default way to send",validRoute(vault.defaultRoute)?vault.defaultRoute:null,false,false,true,true,(route,chat,asDefault)->work(()->{vault.defaultRoute=route==null?"":route;persist();return true;},ok->render()));
+    }
     private String optionsText(){String s=ttlMillis>0?"Disappears "+ttlLabel(ttlMillis)+" after sending":"";if(viewOnce)s+=(s.isEmpty()?"":" · ")+"View once";return s;}
     private static final long[] TTL_VALUES={0,300000,3600000,86400000,604800000,2592000000L};
     private static final String[] TTL_LABELS={"Off","5 minutes","1 hour","24 hours","7 days","30 days"};
@@ -596,29 +656,36 @@ public final class MainActivity extends FragmentActivity {
         choices("Mention",options,actions);
     }
     /** How to hand a sealed message over. Relay delivery is planned (stages R2/R3) and not offered yet. */
-    private interface RouteAction{void run(String route);}
     private boolean signalInstalled(){try{getPackageManager().getPackageInfo(SIGNAL,0);return true;}catch(Exception e){return false;}}
     private boolean emailAvailable(){return !getPackageManager().queryIntentActivities(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:")),0).isEmpty();}
-    private void chooseRoute(String heading,boolean rememberable,RouteAction action){
+    private interface RouteChoice{void run(String route,boolean forChat,boolean asDefault);}
+    /**
+     * Pick a route. {@code chatBox}: offer "Use for this chat from now on"; {@code defaultBox}: offer
+     * "Make it my default for all chats" (always shown when picking for a chat or the default);
+     * {@code askRow}: offer "Ask each time" (route null). The current choice is ticked.
+     */
+    private void routeDialog(String heading,String current,boolean chatBox,boolean picking,boolean askRow,boolean allowText,RouteChoice choice){
         ScrollView scroll=new ScrollView(this);LinearLayout list=column();list.setPadding(dp(20),dp(4),dp(20),dp(4));scroll.addView(list);
-        CheckBox remember=new CheckBox(this);remember.setText("Remember for this chat");remember.setChecked(true);
+        CheckBox forChat=new CheckBox(this);forChat.setText("Use for this chat from now on");forChat.setChecked(current==null);
+        CheckBox asDefault=new CheckBox(this);asDefault.setText("Make it my default for all chats");
+        boolean deviceDefault=!picking&&!chatBox;
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(heading).setView(scroll).setNegativeButton("Cancel",null).create();
-        String[][] routes={{MessageRecord.ROUTE_SIGNAL,"Signal","Opens Signal with the .enigma file; you pick the chat."},{MessageRecord.ROUTE_EMAIL,"Email","Attaches the .enigma file to a new email."},{MessageRecord.ROUTE_SHARE,"Other app or file","Android's share sheet: WhatsApp, Files, USB and more."},{MessageRecord.ROUTE_TEXT,"Copy as text","A block of text to paste into any chat. Not for files."}};
-        boolean first=true;
+        String[][] routes={{MessageRecord.ROUTE_SIGNAL,"Signal","Opens Signal with the .enigma file; you pick the chat there."},{MessageRecord.ROUTE_EMAIL,"Email","Attaches the .enigma file to a new email."},{MessageRecord.ROUTE_SHARE,"Other app","Android's share sheet: WhatsApp, Files, USB and more."},{MessageRecord.ROUTE_TEXT,"Copy as text","A block of text to paste into any chat. Not for files."}};
         for(String[] r:routes){
-            if(r[0].equals(MessageRecord.ROUTE_SIGNAL)&&!signalInstalled())continue;if(r[0].equals(MessageRecord.ROUTE_EMAIL)&&!emailAvailable())continue;if(r[0].equals(MessageRecord.ROUTE_TEXT)&&sendUri!=null&&rememberable)continue;
-            Runnable chosen=()->{dialog.dismiss();if(rememberable&&remember.isChecked()&&vault!=null&&chatGroup!=null&&chatKey!=null)vault.routes.put(chatGroup+"\n"+chatKey,r[0]);action.run(r[0]);};
-            list.addView(first?primary(r[1],chosen):button(r[1],chosen));list.addView(label(r[2],12,MUTED));first=false;
+            if(!validRoute(r[0]))continue;if(r[0].equals(MessageRecord.ROUTE_TEXT)&&!allowText)continue;
+            Runnable chosen=()->{dialog.dismiss();choice.run(r[0],chatBox&&forChat.isChecked(),asDefault.isChecked());};
+            boolean on=r[0].equals(current);list.addView(on?primary("✓ "+r[1],chosen):button(r[1],chosen));list.addView(label(r[2],12,MUTED));
         }
-        list.addView(label("Delivered and read ticks will come with the optional group relay. Enigma can't see whether another app delivered a message.",12,MUTED));
-        if(rememberable)list.addView(remember);
+        if(askRow){Runnable chosen=()->{dialog.dismiss();choice.run(null,chatBox&&forChat.isChecked(),asDefault.isChecked());};list.addView(current==null?primary("✓ Ask each time",chosen):button("Ask each time",chosen));}
+        if(chatBox)list.addView(forChat);if(!deviceDefault)list.addView(asDefault);
+        list.addView(label("Enigma can't see inside other apps, so after you come back it asks whether the message went. Delivered and read ticks will come with the relay.",12,MUTED));
         transientDialog=dialog;dialog.show();
     }
     private void sendMessage(String chosen){
         Protocol.Group g=group(chatGroup);String key=chatKey;if(g==null||key==null)return;
-        String route=chosen!=null?chosen:vault.routes.get(g.id+"\n"+key);
-        if(route==null||(route.equals(MessageRecord.ROUTE_SIGNAL)&&!signalInstalled())||(route.equals(MessageRecord.ROUTE_EMAIL)&&!emailAvailable())){chooseRoute("Send this message by",true,this::sendMessage);return;}
-        if(route.equals(MessageRecord.ROUTE_TEXT)&&sendUri!=null){error("Files can't be sent as text. Long-press send to choose Signal, email or another app.");return;}
+        String route=chosen!=null?chosen:effectiveRoute(g,key);
+        if(route==null||!validRoute(route)){routeDialog("Send this message by",null,true,false,false,sendUri==null,(r,chat,asDefault)->{applyRoute(g,key,r,chat,asDefault);sendMessage(r);});return;}
+        if(route.equals(MessageRecord.ROUTE_TEXT)&&sendUri!=null){routeDialog("Files can't go as text. Send this file by",null,false,false,false,false,(r,chat,asDefault)->{applyRoute(g,key,r,chat,asDefault);sendMessage(r);});return;}
         android.text.Editable typed=message==null?null:message.getText();String text=typed==null?"":typed.toString();
         if(sendUri==null&&text.trim().isEmpty()){error("Type a message or attach a file first.");return;}
         List<int[]> ranges=new ArrayList<>();List<String> mentioned=new ArrayList<>();
@@ -660,27 +727,63 @@ public final class MainActivity extends FragmentActivity {
                 try(FileOutputStream out=new FileOutputStream(new File(historyDirectory(),packetName))){out.write(packet);out.getFD().sync();}
                 String plain=once?"":storePlain(content);long expires=ttl<=0?0:now+ttl;
                 if(uri==null&&!once)texts.put(plain,typed);
-                remember(new MessageRecord(id,g.id,ownId,to,once?"once":"file",plain,fileName,mime,packetName,now,expires,true,!reduced.isEmpty(),everyone,mentions,route));
+                MessageRecord record=new MessageRecord(id,g.id,ownId,to,once?"once":"file",plain,fileName,mime,packetName,now,expires,true,!reduced.isEmpty(),everyone,mentions,route,false);remember(record);
                 Object share;if(MessageRecord.ROUTE_TEXT.equals(route))share=SealedProtocol.toText(packet);else{File cached=cacheFile();try(FileOutputStream out=new FileOutputStream(cached)){out.write(packet);}share=cached;}
-                return new Object[]{share,reduced};
+                return new Object[]{share,reduced,record};
             }finally{Arrays.fill(content,(byte)0);}
         },value->{
+            android.text.SpannableStringBuilder typedDraft=uri==null&&message!=null?new android.text.SpannableStringBuilder(message.getText()):null;
             sendUri=null;sendName=null;draft=new android.text.SpannableStringBuilder();viewOnce=false;if(message!=null)message.setText("");page="chat";render();
             @SuppressWarnings("unchecked") List<String> reduced=(List<String>)value[1];
             if(!reduced.isEmpty())Toast.makeText(this,"Reduced protection for "+String.join(", ",reduced)+": no one-time keys left. They refill when that person messages you.",Toast.LENGTH_LONG).show();
-            dispatch(route,value[0],chatName(g,key));
+            dispatch(route,value[0],chatName(g,key),(MessageRecord)value[2],typedDraft);
         });
     }
-    /** Hands the sealed package to the chosen app. Leaving Enigma locks it, as before. */
-    private void dispatch(String route,Object share,String who){
-        if(share instanceof String){startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,(String)share),"Send encrypted text to "+who));return;}
-        File file=(File)share;Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",file);
-        Intent send=new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newRawUri("Enigma encrypted file",uri));
-        try{
-            if(MessageRecord.ROUTE_SIGNAL.equals(route)){send.setPackage(SIGNAL);startActivity(send);return;}
-            if(MessageRecord.ROUTE_EMAIL.equals(route)){send.setSelector(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:")));startActivity(Intent.createChooser(send,"Email encrypted file to "+who));return;}
-        }catch(ActivityNotFoundException e){send.setPackage(null);send.setSelector(null);}
-        startActivity(Intent.createChooser(send,"Send encrypted file to "+who));
+    /**
+     * Hands the sealed package to the chosen app. Enigma stays unlocked for up to two minutes while
+     * the owner is there (screen lock or the time running out still locks it). When they come back,
+     * an unconfirmed message asks "Did it send?" ({@link #afterHandover}).
+     */
+    private void dispatch(String route,Object share,String who,MessageRecord record,android.text.SpannableStringBuilder typed){
+        Intent go;
+        if(share instanceof String)go=Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,(String)share),"Send encrypted text to "+who);
+        else{
+            File file=(File)share;Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",file);
+            Intent send=new Intent(Intent.ACTION_SEND).setType("application/octet-stream").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newRawUri("Enigma encrypted file",uri));
+            if(MessageRecord.ROUTE_SIGNAL.equals(route)&&signalInstalled())go=new Intent(send).setPackage(SIGNAL);
+            else if(MessageRecord.ROUTE_EMAIL.equals(route)){Intent mail=new Intent(send);mail.setSelector(new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:")));go=Intent.createChooser(mail,"Email encrypted file to "+who);}
+            else go=Intent.createChooser(send,"Send encrypted file to "+who);
+        }
+        pendingHandover=record==null||record.confirmed?null:record;pendingDraft=typed;handingOver=true;beginHandoff(HANDOVER);
+        try{startActivity(go);}catch(ActivityNotFoundException e){handoff=false;handingOver=false;MessageRecord waiting=pendingHandover;pendingHandover=null;android.text.SpannableStringBuilder back=pendingDraft;pendingDraft=null;
+            if(waiting!=null)confirmSent(waiting,back,"That app isn't available. Remove the message and choose another way?");}
+    }
+    private MessageRecord current(MessageRecord r){if(vault==null)return null;for(MessageRecord x:vault.history)if(x.id.equals(r.id)&&x.group.equals(r.group))return x;return null;}
+    /** Back from Signal, email or another app: ask whether the message went, since Enigma can't see. */
+    private void afterHandover(){
+        MessageRecord r=pendingHandover;android.text.SpannableStringBuilder typed=pendingDraft;pendingHandover=null;pendingDraft=null;
+        if(r==null||vault==null||busy)return;MessageRecord now=current(r);if(now==null||now.confirmed)return;confirmSent(now,typed,null);
+    }
+    private void confirmSent(MessageRecord r,android.text.SpannableStringBuilder typed,String question){
+        Protocol.Group g=group(r.group);String who=g==null?"them":chatName(g,Inbox.key(r,ownId));String app=r.route.equals(MessageRecord.ROUTE_SIGNAL)?"Signal":r.route.equals(MessageRecord.ROUTE_EMAIL)?"your email app":"the other app";
+        String text=question!=null?question:"Enigma can't see inside "+app+". Did the message go to "+who+"?";
+        text+="\n\nNo removes it from this chat"+(typed!=null&&typed.length()>0?" and puts your text back so you can send it another way.":".");
+        transientDialog=new AlertDialog.Builder(this).setTitle("Did it send?").setMessage(text)
+            .setPositiveButton("Yes, it went",(d,w)->work(()->{MessageRecord x=current(r);if(x!=null){vault.history.set(vault.history.indexOf(x),x.with(x.route,true));persist();}return true;},ok->render()))
+            .setNegativeButton("No, remove it",(d,w)->removeMessage(r,typed))
+            .setNeutralButton("Not sure",null).show();
+    }
+    /** Removes a message from this phone only; anyone who already got it keeps it. */
+    private void removeMessage(MessageRecord r,android.text.SpannableStringBuilder typed){
+        work(()->{vault.history.removeIf(x->x.id.equals(r.id)&&x.group.equals(r.group));persist();cleanupHistory(vault);texts.remove(r.payload);Bitmap t=thumbs.remove(r.payload);if(t!=null)t.recycle();return true;},
+            ok->{Protocol.Group g=group(r.group);if(typed!=null&&typed.length()>0&&g!=null&&r.group.equals(chatGroup)&&Inbox.key(r,ownId).equals(chatKey))draft=typed;render();});
+    }
+    private void messageActions(MessageRecord r){
+        ArrayList<String[]> options=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
+        if(!r.confirmed){options.add(new String[]{"It was sent","Marks it as handed over."});actions.add(()->work(()->{MessageRecord x=current(r);if(x!=null){vault.history.set(vault.history.indexOf(x),x.with(x.route,true));persist();}return true;},ok->render()));}
+        options.add(new String[]{"Send again another way","The same package; the other phone shows it once."});actions.add(()->shareHistory(r));
+        options.add(new String[]{"Delete from this phone","Anyone who already got it keeps their copy."});actions.add(()->transientDialog=new AlertDialog.Builder(this).setTitle("Delete this message?").setMessage("It is removed from this phone only. Anyone who already got it keeps it.").setNegativeButton("Keep",null).setPositiveButton("Delete",(d,w)->removeMessage(r,null)).show());
+        choices("Message",options,actions);
     }
     private void receive(){
         body.addView(button("Back to chats",()->{page="messages";render();}));title("Open received");
@@ -816,9 +919,9 @@ public final class MainActivity extends FragmentActivity {
     /** The same package again, by any route: receivers recognise its message ID, so it never shows twice. */
     private void shareHistory(MessageRecord r){Protocol.Group g=group(r.group);try{
         checkHistoryPacket(r);
-        chooseRoute("Send again by",false,route->work(()->{checkHistoryPacket(r);byte[] packet;try(InputStream in=new FileInputStream(new File(historyDirectory(),r.packet))){ByteArrayOutputStream b=new ByteArrayOutputStream();copy(in,b,SealedProtocol.MAX_CONTENT+1024*1024);packet=b.toByteArray();}
+        routeDialog("Send again by",null,false,false,false,true,(route,chat,asDefault)->work(()->{checkHistoryPacket(r);byte[] packet;try(InputStream in=new FileInputStream(new File(historyDirectory(),r.packet))){ByteArrayOutputStream b=new ByteArrayOutputStream();copy(in,b,SealedProtocol.MAX_CONTENT+1024*1024);packet=b.toByteArray();}
             Object share;if(MessageRecord.ROUTE_TEXT.equals(route))share=SealedProtocol.toText(packet);else{File cached=cacheFile();boolean done=false;try{try(OutputStream out=new FileOutputStream(cached)){out.write(packet);}done=true;}finally{if(!done)cached.delete();}share=cached;}
-            int at=vault.history.indexOf(r);if(at>=0){vault.history.set(at,r.withRoute(route));persist();}return share;},share->dispatch(route,share,chatName(g,Inbox.key(r,ownId)))));
+            MessageRecord x=current(r),updated=null;if(x!=null){updated=x.withRoute(route);vault.history.set(vault.history.indexOf(x),updated);persist();}return new Object[]{share,updated};},value->dispatch(route,value[0],chatName(g,Inbox.key(r,ownId)),(MessageRecord)value[1],null)));
     }catch(Exception e){error(e.getMessage());}}
     private void checkHistoryPacket(MessageRecord r)throws Exception{Protocol.Group g=group(r.group);if(g==null || r.packet.isEmpty() || System.currentTimeMillis()>=g.expires || (r.expiresAt>0 && System.currentTimeMillis()>=r.expiresAt))throw new SecurityException("This message has expired or its group is gone");}
     private void pickFile(String action){fileAction=action;beginHandoff();openFile.launch(new String[]{"*/*"});}
@@ -980,7 +1083,7 @@ public final class MainActivity extends FragmentActivity {
     }
     private void lockNow(){
         stopNearby();
-        session++;sessionLocked=true;handoff=false;biometricAttempt++;wipeSecrets();if(biometricPrompt!=null){biometricPrompt.cancelAuthentication();biometricPrompt=null;}if(vault==null){if(transientDialog!=null)transientDialog.dismiss();setEnabled(root,true);lockScreen();return;}Vault previous=vault;restoredGroup=selected==null?null:selected.id;vault=null;selected=null;recipients.clear();stopMotion();
+        session++;sessionLocked=true;handoff=false;pendingHandover=null;pendingDraft=null;handingOver=false;biometricAttempt++;wipeSecrets();if(biometricPrompt!=null){biometricPrompt.cancelAuthentication();biometricPrompt=null;}if(vault==null){if(transientDialog!=null)transientDialog.dismiss();setEnabled(root,true);lockScreen();return;}Vault previous=vault;restoredGroup=selected==null?null:selected.id;vault=null;selected=null;recipients.clear();stopMotion();
         if(transientDialog!=null)transientDialog.dismiss();transientDialog=null;if(message!=null)message.setText("");clearResult();sendUri=null;sendName=null;viewRecord=null;viewTitle=null;viewText=null;if(viewImage!=null){viewImage.recycle();viewImage=null;}if("viewer".equals(page))page="chat";closeVerified();encryptedFile=null;draft=new android.text.SpannableStringBuilder();texts.clear();
         worker.execute(previous::close);if(!isDestroyed()){setEnabled(root,true);lockScreen();}
         for(Bitmap b:thumbs.values())b.recycle();thumbs.clear();
@@ -1063,7 +1166,9 @@ public final class MainActivity extends FragmentActivity {
         ShieldView(Context context,boolean ready){super(context);this.ready=ready;setContentDescription(ready?"Encryption ready shield":"Device setup shield");}
         @Override protected void onDraw(Canvas canvas){super.onDraw(canvas);float x=getWidth()/2f,y=getHeight()/2f,r=dp(69);paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dp(1));paint.setColor(LINE);canvas.drawCircle(x,y,r,paint);canvas.drawCircle(x,y,r-dp(9),paint);paint.setStrokeWidth(dp(3));paint.setColor(ready?GREEN:MUTED);canvas.drawArc(x-r,y-r,x+r,y+r,-88,ready?340:210,false,paint);Path path=new Path();path.moveTo(x,y-dp(43));path.lineTo(x+dp(34),y-dp(29));path.lineTo(x+dp(30),y+dp(9));path.quadTo(x+dp(24),y+dp(33),x,y+dp(47));path.quadTo(x-dp(24),y+dp(33),x-dp(30),y+dp(9));path.lineTo(x-dp(34),y-dp(29));path.close();paint.setStyle(Paint.Style.FILL);paint.setColor(0xff12372f);canvas.drawPath(path,paint);paint.setStyle(Paint.Style.STROKE);paint.setColor(GREEN);paint.setStrokeWidth(dp(2));canvas.drawPath(path,paint);canvas.drawArc(x-dp(10),y-dp(20),x+dp(10),y+dp(2),180,180,false,paint);paint.setStyle(Paint.Style.FILL);canvas.drawRoundRect(x-dp(15),y-dp(5),x+dp(15),y+dp(19),dp(4),dp(4),paint);paint.setColor(BG);canvas.drawCircle(x,y+dp(5),dp(3),paint);canvas.drawRect(x-dp(1),y+dp(5),x+dp(1),y+dp(12),paint);}
     }
-    @Override protected void onResume(){super.onResume();foreground=true;if(handoff && (SystemClock.elapsedRealtime()>handoffUntil || ((android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE)).isKeyguardLocked()))lockNow();if(vault==null)lockScreen();else if(nearbyJoin!=null&&!nearbyJoin.closed())nearbyJoin.activityResumed();}
+    @Override protected void onResume(){super.onResume();foreground=true;if(handoff && (SystemClock.elapsedRealtime()>handoffUntil || ((android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE)).isKeyguardLocked()))lockNow();if(vault==null)lockScreen();
+        else if(handoff&&handingOver){handoff=false;handingOver=false;if(pendingHandover!=null)ui.post(this::afterHandover);else pendingDraft=null;}
+        else if(nearbyJoin!=null&&!nearbyJoin.closed())nearbyJoin.activityResumed();}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);takeIntent(intent);if(vault!=null&&vault.setupCompleted&&!busy)handleIncoming();}
     /** A .enigma file or text packet opened or shared from another app; handled after unlock. Only content:// from other apps is read. */
     @SuppressWarnings("deprecation")
@@ -1086,7 +1191,7 @@ public final class MainActivity extends FragmentActivity {
             if(page.equals("viewer")&&viewRecord!=null){Protocol.Group g=group(viewRecord.group);if(g!=null){openChat(g,Inbox.key(viewRecord,ownId));return;}}
             if(page.equals("chat")||page.equals("new-chat")||page.equals("receive")||page.equals("viewer")){page="messages";render();return;}
             if(page.equals("members")||page.equals("group-details")){page="groups";render();return;}
-            if(page.equals("security")){page="identity";render();return;}
+            if(page.equals("security")||page.equals("relay")){page="identity";render();return;}
         }
         super.onBackPressed();
     }

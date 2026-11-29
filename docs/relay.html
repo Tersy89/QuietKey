@@ -266,7 +266,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
   <p>The owner sets the relay up once. Members do nothing: their phones pick up the relay from the owner's signed member list and register by themselves.</p>
   <div class="grid2">
     <div class="card"><h3><span class="tag">1</span> Start the relay</h3><p class="muted">Run <code>enigma-relay.jar</code> or the Docker image on a Pi or computer, or relay mode on a spare phone. On first start it makes its key, its <code>.onion</code> address and a one-time setup QR.</p></div>
-    <div class="card"><h3><span class="tag">2</span> Scan it</h3><p class="muted">On the owner's phone: Group details → Relays → Add relay, and scan the QR. The phone claims the relay with a new relay admin key. Set the label, the hold time and, optionally, a direct route.</p></div>
+    <div class="card"><h3><span class="tag">2</span> Scan it</h3><p class="muted">On the owner's phone: Device → Relay server, and scan the QR (one relay for all groups; this screen and Test connection are in the 2.0.1 app). The phone claims the relay with a new relay admin key. Set the label, the hold time and, optionally, a direct route.</p></div>
     <div class="card"><h3><span class="tag">3</span> It reaches members</h3><p class="muted">The relay list, including each relay's pinned key, joins the owner-signed member list. It travels inside the owner's next message, like any roster update.</p></div>
     <div class="card"><h3><span class="tag">4</span> Phones register themselves</h3><p class="muted">Each member's phone makes a private relay key. The owner's phone checks that each registration comes from a current member and sends the relay a signed access list.</p></div>
   </div>
@@ -440,7 +440,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
 </section>
 
 <footer>
-  <p>This page describes an approved design. Only stage R1, the relay program, is built. Nothing here is in the Enigma 2.0.0 app, which never uses the network for messages. The full design is in <a href="https://github.com/Tersy89/QuietKey/blob/main/SYSTEM_DESIGN.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SYSTEM_DESIGN.md</a>, and the security trade-offs are in <a href="https://github.com/Tersy89/QuietKey/blob/main/SECURITY.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SECURITY.md</a>.</p>
+  <p>This page describes an approved design. Only stage R1, the relay program, is built. The Enigma 2.0.1 app can save a relay and test the connection to it, but never sends messages through it. The full design is in <a href="https://github.com/Tersy89/QuietKey/blob/main/SYSTEM_DESIGN.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SYSTEM_DESIGN.md</a>, and the security trade-offs are in <a href="https://github.com/Tersy89/QuietKey/blob/main/SECURITY.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SECURITY.md</a>.</p>
   <p>Development prototype. Not independently audited.</p>
 </footer>
 
