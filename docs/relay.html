@@ -96,7 +96,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
     <svg viewBox="0 0 26 30" aria-hidden="true"><path d="M13 1 2 5.5v8.2C2 21 6.8 26.6 13 29c6.2-2.4 11-8 11-15.3V5.5Z" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--mint)"/><rect x="8.5" y="13" width="9" height="8" rx="1.5" style="fill:var(--mint)"/><path d="M10.3 13v-2.3a2.7 2.7 0 0 1 5.4 0V13" fill="none" stroke-width="1.8" style="stroke:var(--mint)"/></svg>
     ENIGMA
   </div>
-  <p class="eyebrow">Approved design · relay program built, app support planned</p>
+  <p class="eyebrow">Design of 29 November 2026 · open relay built in Enigma 2.1.0</p>
   <h1>The Enigma relay</h1>
   <p class="muted">An optional server that a group runs for itself, so messages arrive without sharing each file through Signal. It runs on a Raspberry Pi, a computer, a cheap cloud server or a spare phone. It only carries Enigma's existing encrypted messages from one phone to another. It cannot read them, does not keep them and plays no part in joining.</p>
   <div class="status">
@@ -104,8 +104,9 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
     <span class="chip on">Transport only</span>
     <span class="chip on">Works on normal home internet</span>
     <span class="chip on">Several relays for redundancy</span>
-    <span class="chip">Stage R1 of 6 built</span>
+    <span class="chip">Stages R1-R2 built</span>
   </div>
+  <div class="card" style="margin-top:14px"><h3>What Enigma 2.1.0 actually does</h3><p class="muted">The relay built in 2.1.0 is simpler than this page's design: it has no owner, no claim and no access list. Anyone with its join QR can use it, and each phone sets one relay for all its groups (Device → Relay server). Sending connections carry no identity, only a phone's own key opens its mailbox, messages are padded and held in memory until collected, and phones tell their groups which relay they use. Phones collect while Enigma is unlocked and must reach the relay directly (same network, forwarded port or public server); Tor, push wake-ups and several relays below are still plans. The exact behaviour is in <a href="https://github.com/Tersy89/QuietKey/blob/main/SYSTEM_DESIGN.md#relay-transport-implemented-in-210" style="color:var(--mint)">SYSTEM_DESIGN.md</a>.</p></div>
   <nav class="toc" aria-label="Sections">
     <a href="#picture">Big picture</a><a href="#reach">Reaching a relay</a><a href="#tor">Option 1: Tor</a><a href="#direct">Option 2: Direct</a><a href="#setup">Setting up</a><a href="#journey">A message's journey</a><a href="#redundancy">Several relays</a><a href="#checkin">Check-ins</a><a href="#receipts">Receipts</a><a href="#sees">What the relay sees</a><a href="#stages">Build stages</a>
   </nav>
@@ -440,7 +441,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
 </section>
 
 <footer>
-  <p>This page describes an approved design. Only stage R1, the relay program, is built. The Enigma 2.0.2 app can save a relay and test the connection to it, but never sends messages through it. The full design is in <a href="https://github.com/Tersy89/QuietKey/blob/main/SYSTEM_DESIGN.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SYSTEM_DESIGN.md</a>, and the security trade-offs are in <a href="https://github.com/Tersy89/QuietKey/blob/main/SECURITY.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SECURITY.md</a>.</p>
+  <p>This page describes the first design. Enigma 2.1.0 sends and collects messages through an open relay (see the box at the top); Tor, push wake-ups, several relays and the owner-managed setup shown here are not built. The full design is in <a href="https://github.com/Tersy89/QuietKey/blob/main/SYSTEM_DESIGN.md#relay-transport-implemented-in-210" style="color:var(--mint)">SYSTEM_DESIGN.md</a>, and the security trade-offs are in <a href="https://github.com/Tersy89/QuietKey/blob/main/SECURITY.md#relay-transport-210" style="color:var(--mint)">SECURITY.md</a>.</p>
   <p>Development prototype. Not independently audited.</p>
 </footer>
 

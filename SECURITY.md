@@ -1,4 +1,4 @@
-# Enigma 2.0.2 security model
+# Enigma 2.1.0 security model
 
 Development prototype, not independently audited. Nothing here is a security audit. See SYSTEM_DESIGN.md for the implemented architecture and formats and VERIFICATION.txt for the tests actually executed. SECURITY_REVIEW.md records the historical 0.3 findings.
 
@@ -189,7 +189,7 @@ Visible message metadata includes the group ID and opaque key IDs; the carrier a
 - **Status is honest.** Enigma shows how a message was handed over (↗ Signal, email, shared, text). It cannot see whether the other app delivered it, so there are no delivered or read ticks until the planned relay. Since 2.0.2 a message counts as handed over once the owner returns from the other app, with an Undo bar if it didn't go; if Enigma locked first it stays "not confirmed". Neither is a delivery proof.
 - **What the outside app learns.** Unchanged: it carries ciphertext and sees who sends files to whom, when and how large. A group chat message is one package for all recipients, so its size grows with the number of recipients.
 - **On the phone.** Typed text shown in bubbles and photo previews are decrypted into memory only and cleared when Enigma locks. The remembered route per chat is stored inside the encrypted vault. The manifest's `<queries>` entries (the Signal package and mailto:) only let Enigma check whether to offer Signal and Email; they grant no access to those apps' data. Handing a message to another app leaves Enigma unlocked for up to two minutes (2.0.1) so the owner can come back to the chat; screen-off or the time running out still locks it. During that time someone else holding the unlocked phone could switch back to Enigma, the same trade-off as the existing picker allowance. The default route and the relay link are stored inside the encrypted vault.
-- **Relay setting (2.0.1).** One relay can be saved in Device → Relay server. Test connection, only when tapped, opens a TLS 1.3 connection to the saved address and accepts only the key whose SHA-256 pin is in the setup QR, never a certificate authority; it reads the relay's greeting and closes, sending nothing. The relay and the network see this phone's IP address and that it contacted the relay. A wrong key is reported and the connection dropped. The setup link (with its one-time code) is kept in the vault.
+- **Relay setting (2.0.1; see "Relay transport" for 2.1.0).** One relay can be saved in Device → Relay server. Test connection, only when tapped, opens a TLS 1.3 connection to the saved address and accepts only the key whose SHA-256 pin is in the setup QR, never a certificate authority; it reads the relay's greeting and closes, sending nothing. The relay and the network see this phone's IP address and that it contacted the relay. A wrong key is reported and the connection dropped. The setup link (with its one-time code) is kept in the vault.
 
 ## Removal and reset
 
@@ -197,9 +197,21 @@ Removing or blocking a member deletes the keys you hold for them, including your
 
 Reset requires a fresh passphrase and the exact typed RESET, then calls Android's clearApplicationUserData, destroying this installation's keys, vault, history, cache, setup, permissions and URI grants while keeping the APK. Files outside the app remain. Android Settings offers the destructive reset after a forgotten passphrase. Neither reset nor deletion guarantees physical flash erasure.
 
-## Planned: optional group relay (not implemented)
+## Relay transport (2.1.0)
 
-A self-hosted relay is designed and approved. Only its first stage, the relay program itself (`relay/`, `enigma-relay.jar`), is built and tested; the 2.0.1 app can save a relay and test the connection to it, but never sends messages through it or otherwise uses the network for messages. SYSTEM_DESIGN.md ("Planned: optional group relay") has the full design, and the [illustrated relay page](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) ([source](docs/relay.html)) shows the setup with diagrams. If it is built as designed, these are the intended security properties for a group that turns it on:
+A relay is a server the owner runs that carries Enigma packages between phones, alongside Signal and email. Anyone holding its join link (address, TLS key pin, access code) can use it; there is no owner or account. SYSTEM_DESIGN.md "Relay transport" has the details.
+
+- **Layering.** The relay carries the same ENG6 packages as every other route, already encrypted for each recipient and signed by the sender. TLS 1.3 to the pinned key is an outer layer only. Reading a message still needs the recipient's one-time keys and the group secret; the relay never sees either.
+- **Who can do what.** The access code admits a phone. A send connection shows nothing else, so the relay can't tell who sent a package. Collecting needs a signature from the phone's own identity key, so only that phone can read the list of, fetch or delete what waits in its mailbox.
+- **What the relay sees.** IP addresses, timing, padded sizes (power-of-two buckets), which mailboxes receive packages, and a collecting phone's Ed25519 identity public key. It can link a send to a collection from the same IP address. It can't see content, the group, or whether a package is a message or a relay note.
+- **What it can do.** Drop, delay or replay packages: replays are refused by the opened-message log and a dropped message never shows ✓✓. Anyone with the link can fill a mailbox up to its quota or send junk, which fails verification and is deleted. Rotating the code (`--new-code`) shuts out old links.
+- **Receipts and notes** ("I'm on this relay", "delivered") are themselves end-to-end encrypted, signed packages between members. ✓✓ means the recipient's phone opened the message; it is not a read receipt.
+- **Holding.** Memory only, deleted when collected or after the hold time (default 7 days). No logs. The relay's TLS private key is protected only by its folder's file permissions.
+- **Compared with Signal.** Comparable: end-to-end encryption on the phone, a sealed-sender-style anonymous send, padding, a server that sees IP addresses and timing. Enigma adds hybrid post-quantum message keys and has no accounts or phone numbers; Signal adds the Double Ratchet's recovery after a compromise. The relay's TLS key exchange may be classical, which matters only for the outer layer. Not independently audited.
+
+## Relay design of 29 November 2026 (history)
+
+This was the first relay design. Since 2.1.0 the relay has no owner, claim or access list and does not use Tor; the section above describes what is built. The points below are kept as plans and history. SYSTEM_DESIGN.md ("Planned: optional group relay") has the full design, and the [illustrated relay page](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) ([source](docs/relay.html)) shows the setup with diagrams. If it is built as designed, these are the intended security properties for a group that turns it on:
 
 - **Layering.** The relay carries the same ENG6 packages. Its pinned TLS link (over Tor or a direct connection) is an outer layer only. Reading a message still needs the recipient's one-time keys and the group secret; forging one still needs both sender signatures. The relay never handles joining.
 - **Reaching the relay.** By default the relay is a Tor onion service, so it works behind any home router and neither side learns the other's IP address. Direct connections (forwarded port) are faster but show members' IP addresses to the relay. Tor code runs only for groups whose relay offers it, and only official Tor Project libraries are used.

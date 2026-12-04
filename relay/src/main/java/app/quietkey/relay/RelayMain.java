@@ -16,21 +16,22 @@ import java.util.Map;
 
 /**
  * Runs a relay: java -jar enigma-relay.jar [--port 8443] [--state DIR] [--bind ADDRESS]
- * [--public-host NAME] [--new-setup] [--max-memory-mb 1024].
+ * [--public-host NAME] [--new-code] [--hold-days 7] [--max-memory-mb 1024].
  */
 public final class RelayMain {
     private RelayMain(){}
 
     public static void main(String[] args)throws Exception{
         PrintStream out=new PrintStream(System.out,true,StandardCharsets.UTF_8);
-        int port=8443;String host=null,bind="0.0.0.0";Path state=Paths.get("enigma-relay-state");boolean newSetup=false;long maxMb=1024;
+        int port=8443;String host=null,bind="0.0.0.0";Path state=Paths.get("enigma-relay-state");boolean newCode=false;long maxMb=1024,holdDays=7;
         for(int i=0;i<args.length;i++){
             switch(args[i]){
                 case "--port":port=Integer.parseInt(args[++i]);break;
                 case "--state":state=Paths.get(args[++i]);break;
                 case "--bind":bind=args[++i];break;
                 case "--public-host":host=args[++i];break;
-                case "--new-setup":newSetup=true;break;
+                case "--new-code":case "--new-setup":newCode=true;break;
+                case "--hold-days":holdDays=Long.parseLong(args[++i]);break;
                 case "--max-memory-mb":maxMb=Long.parseLong(args[++i]);break;
                 case "--help":case "-h":usage(out);return;
                 default:out.println("Unknown option: "+args[i]);usage(out);System.exit(2);
@@ -40,30 +41,29 @@ public final class RelayMain {
         KeyStore ks=RelayTls.loadOrCreate(state.resolve("relay-tls.p12"));
         byte[] pin=RelayTls.pin(ks);
         RelayCore core=new RelayCore(state.resolve("relay-state.properties"),System::currentTimeMillis,
-                Math.min(RelayCore.DEFAULT_MAILBOX_QUOTA,maxMb*1024*1024),maxMb*1024*1024);
-        if(newSetup||(core.groupCount()==0&&core.setupCodes().isEmpty()))core.newSetupCode();
+                Math.min(RelayCore.DEFAULT_MAILBOX_QUOTA,maxMb*1024*1024),maxMb*1024*1024,holdDays*24L*60*60*1000);
+        if(newCode)core.newAccessCode();
         RelayServer server=new RelayServer(core,RelayTls.server(ks),pin,InetAddress.getByName(bind),port);
         server.start();
 
-        out.println("Enigma relay (ERL1) listening on "+bind+":"+server.port());
+        String link=RelayWire.joinLink(host,server.port(),pin,core.accessCode());
+        out.println("Enigma relay ("+RelayWire.VERSION+") listening on "+bind+":"+server.port());
         out.println("Relay key pin: "+RelayWire.b64(pin));
-        out.println("Groups using this relay: "+core.groupCount());
-        out.println("Messages are held in memory only and deleted once collected or after the owner's hold time.");
-        for(byte[] code:core.setupCodes()){
-            String link=RelayWire.setupLink(host,server.port(),pin,code);
-            out.println();
-            out.println("Setup QR (one use). On the owner's phone: Group details > Relays > Add relay, then scan:");
-            out.println(qr(link));
-            out.println(link);
-            if(host==null)out.println("No --public-host given: the owner types this relay's address on the phone.");
-        }
+        out.println("Messages are end-to-end encrypted: this relay can't read them. They are held in memory only");
+        out.println("and deleted once collected or after "+holdDays+" days. Nothing is logged.");
+        out.println();
+        out.println("Join QR. Any phone with it can use this relay: Enigma > Device > Relay server > Scan.");
+        out.println("Share it only with people who may use this relay. To shut others out, restart with --new-code.");
+        out.println(qr(link));
+        out.println(link);
+        if(host==null)out.println("No --public-host given: each phone types this relay's address.");
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
         Thread.currentThread().join();
     }
 
     private static void usage(PrintStream out){
         out.println("java -jar enigma-relay.jar [--port 8443] [--state enigma-relay-state] [--bind 0.0.0.0]");
-        out.println("    [--public-host relay.example.org] [--new-setup] [--max-memory-mb 1024]");
+        out.println("    [--public-host relay.example.org] [--new-code] [--hold-days 7] [--max-memory-mb 1024]");
     }
 
     /** Renders a QR code with half-block characters, two modules per text row. */

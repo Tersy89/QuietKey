@@ -30,5 +30,10 @@ public final class MessageRecordTest {
         assertEquals(Inbox.EVERYONE,Inbox.key(back,"me"));
         assertEquals(MessageRecord.ROUTE_EMAIL,back.withRoute(MessageRecord.ROUTE_EMAIL).route);assertTrue(back.confirmed);
         MessageRecord waiting=r.with(MessageRecord.ROUTE_SIGNAL,false);assertFalse(MessageRecord.read(new JSONObject(waiting.json().toString())).confirmed);
+        assertTrue("older records have no receipts",back.delivered.isEmpty());
+        MessageRecord got=r.with(MessageRecord.ROUTE_RELAY,true).deliveredTo("carol").deliveredTo("carol").deliveredTo("mallory");
+        MessageRecord saved=MessageRecord.read(new JSONObject(got.json().toString()));
+        assertEquals("2.1.0 receipts survive saving; only recipients count, once",Collections.singletonList("carol"),saved.delivered);
+        assertEquals(MessageRecord.ROUTE_RELAY,saved.route);assertEquals(saved.delivered,saved.with(MessageRecord.ROUTE_RELAY,true).delivered);
     }
 }
