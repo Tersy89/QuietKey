@@ -78,6 +78,7 @@ public final class MainActivity extends FragmentActivity {
     private ActivityResultLauncher<Intent> capture,saveFile,exportJoin;
     private ActivityResultLauncher<String[]> openFile,importJoin,permissions;
     private ActivityResultLauncher<ScanOptions> qrScanner,relayScanner;
+    private ActivityResultLauncher<Uri> takePicture;private ActivityResultLauncher<String> cameraPermission;private File cameraFile;
     /** 2.0.1: a message just handed to another app, waiting for the owner to say whether it went; and the typed text to put back if it didn't. */
     private MessageRecord pendingHandover;private android.text.SpannableStringBuilder pendingDraft;private boolean handingOver;
     /** 2.0.2: the message just handed over, offered for Undo above the composer until the owner moves on. */
@@ -106,6 +107,8 @@ public final class MainActivity extends FragmentActivity {
             returnedFromHandoff();if(vault==null){if(digest!=null)Arrays.fill(digest,(byte)0);error("Unlock and start camera capture again.");return;}captured(digest);
         });
         qrScanner=registerForActivityResult(new ScanContract(),result->{returnedFromHandoff();String code=result.getContents();if(code!=null&&vault!=null&&nearbyJoin!=null&&!nearbyJoin.closed()&&nearbyJoin.recipient())nearbyJoin.bootstrap(code);});
+        takePicture=registerForActivityResult(new ActivityResultContracts.TakePicture(),ok->{returnedFromHandoff();tookPhoto(Boolean.TRUE.equals(ok));});
+        cameraPermission=registerForActivityResult(new ActivityResultContracts.RequestPermission(),granted->{returnedFromHandoff();if(vault==null)return;if(Boolean.TRUE.equals(granted))takePhotoNow();else error("Enigma needs the camera to take a photo. You can still attach one with +.");});
         relayScanner=registerForActivityResult(new ScanContract(),result->{returnedFromHandoff();String code=result.getContents();if(code!=null&&vault!=null)saveRelay(relayTarget,code,null);});
         permissions=registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(),granted->{returnedFromHandoff();Runnable next=afterPermission;afterPermission=null;if(vault==null||next==null)return;
             if(!granted.isEmpty()&&!granted.containsValue(false))next.run();else error(Build.VERSION.SDK_INT>=33?"Enigma needs Nearby devices permission to run its joining hotspot. Use Same Wi-Fi or By Signal or file instead.":"Android requires Location permission (and Location turned on) for the joining hotspot. Use Same Wi-Fi or By Signal or file instead.");});
@@ -669,26 +672,57 @@ public final class MainActivity extends FragmentActivity {
     private final ExecutorService thumbWorker=Executors.newSingleThreadExecutor();
     private android.text.SpannableStringBuilder draft=new android.text.SpannableStringBuilder();
 
-    private void newChat(){if(vault.groups.isEmpty())return;if(selected==null)selected=vault.groups.get(0);recipients.clear();page="new-chat";render();}
-    private void openChat(Protocol.Group g,String key){undoRecord=null;undoDraft=null;chatGroup=g.id;chatKey=key;selected=g;if(!key.equals(draftKey)){draft=new android.text.SpannableStringBuilder();sendUri=null;sendName=null;draftKey=key;}page="chat";render();}
+    /** 2.4.0: people picked on the New chat screen (fingerprints). */
+    private final LinkedHashSet<String> chatPicks=new LinkedHashSet<>();
+    private void newChat(){if(vault.groups.isEmpty())return;chatPicks.clear();page="new-chat";render();}
+    private void openChat(Protocol.Group g,String key){undoRecord=null;undoDraft=null;chatGroup=g.id;chatKey=key;selected=g;if(!key.equals(draftKey)){draft=new android.text.SpannableStringBuilder();sendUri=null;sendName=null;dropCameraFiles();draftKey=key;}page="chat";render();}
+    /** Groups (in this phone's order) that every one of these people is in. */
+    private List<Protocol.Group> commonGroups(Collection<String> people){
+        List<Protocol.Group> out=new ArrayList<>();
+        for(Protocol.Group g:vault.groups){boolean all=true;for(String fp:people)if(fp.equals(ownId)||SealedProtocol.member(g,fp)==null){all=false;break;}if(all)out.add(g);}
+        return out;
+    }
+    /**
+     * 2.4.0 (owner request: make it simple). One list: tap a group to message everyone in it, or tick
+     * one or more people and tap the button at the bottom. A chat lives inside one group, so people
+     * who share no group with those already ticked are greyed out.
+     */
     private void newChatPage(){
         body.addView(button("Back to chats",()->{page="messages";render();}));title("New chat");
-        if(selected==null){page="messages";messages();return;}
-        body.addView(label("GROUP",10,GREEN));
-        Spinner groups=new Spinner(this);List<String> names=new ArrayList<>();for(Protocol.Group g:vault.groups)names.add(g.name);
-        groups.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,names));groups.setSelection(vault.groups.indexOf(selected));
-        groups.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onNothingSelected(AdapterView<?> p){}public void onItemSelected(AdapterView<?> p,View v,int pos,long id){if(selected!=vault.groups.get(pos)){selected=vault.groups.get(pos);recipients.clear();render();}}});body.addView(groups);
-        Protocol.Group g=selected;
-        body.addView(primary("Group chat: everyone in "+g.name,()->openChat(g,Inbox.EVERYONE)));
-        note("Goes to every member of "+g.name+". Everyone sees the same thread.");
-        body.addView(label("OR CHOOSE PEOPLE",10,GREEN));
-        recipients.removeIf(id->id.equals(ownId)||SealedProtocol.member(g,id)==null);int others=0;
-        for(String id:g.members.keySet()){if(id.equals(ownId)||SealedProtocol.member(g,id)==null)continue;others++;
-            CheckBox box=new CheckBox(this);box.setText(memberName(g,id));box.setTextColor(WHITE);box.setTextSize(16);box.setChecked(recipients.contains(id));
-            box.setOnCheckedChangeListener((v,on)->{if(on)recipients.add(id);else recipients.remove(id);refreshSendActions();});body.addView(box);}
-        if(others==0){note("No one else is in this group yet. Invite someone from Groups first.");return;}
-        body.addView(recipientButton("Start chat",()->openChat(g,Inbox.key(recipients,false))));
-        note("One person makes a direct chat only the two of you see. Several make a small chat with just them.");
+        note("Tap a group to message everyone in it, or tick one or more people.");
+        body.addView(label("GROUPS",10,GREEN));
+        for(Protocol.Group g:vault.groups)body.addView(pickRow(avatar(g,Inbox.EVERYONE,44),g.name,"Everyone · "+g.members.size()+" members",null,()->openChat(g,Inbox.EVERYONE)));
+        LinkedHashMap<String,List<Protocol.Group>> people=new LinkedHashMap<>();
+        for(Protocol.Group g:vault.groups)for(String fp:g.members.keySet())if(!fp.equals(ownId)&&SealedProtocol.member(g,fp)!=null)people.computeIfAbsent(fp,k->new ArrayList<>()).add(g);
+        chatPicks.retainAll(people.keySet());
+        body.addView(label("PEOPLE",10,GREEN));
+        if(people.isEmpty()){note("No one else yet. Invite someone from Groups first.");return;}
+        for(Map.Entry<String,List<Protocol.Group>> e:people.entrySet()){
+            String fp=e.getKey();Protocol.Group home=e.getValue().get(0);String name=memberName(home,fp);boolean picked=chatPicks.contains(fp);
+            List<String> with=new ArrayList<>(chatPicks);with.add(fp);boolean possible=picked||chatPicks.isEmpty()||!commonGroups(with).isEmpty();
+            List<String> groupNames=new ArrayList<>();for(Protocol.Group g:e.getValue())groupNames.add(g.name);
+            String sub=possible?"In "+String.join(", ",groupNames):"Not in a group with everyone you ticked";
+            TextView tick=new TextView(this);tick.setText(picked?"✓":"");tick.setGravity(Gravity.CENTER);tick.setTextColor(BG);tick.setTextSize(16);tick.setTypeface(null,Typeface.BOLD);tick.setBackground(picked?shape(GREEN,14,0):shape(BG,14,possible?MUTED:LINE));
+            View row=pickRow(avatar(home,Inbox.key(Collections.singletonList(fp),false),44),name,sub,tick,()->{
+                if(!possible){Toast.makeText(this,name+" isn't in a group with everyone you ticked. A chat stays inside one group.",Toast.LENGTH_LONG).show();return;}
+                if(picked)chatPicks.remove(fp);else chatPicks.add(fp);int y=scroll.getScrollY();render();scroll.post(()->scroll.scrollTo(0,y));});
+            row.setAlpha(possible?1f:.45f);if(picked)row.setSelected(true);body.addView(row);
+        }
+        if(chatPicks.isEmpty())return;
+        List<Protocol.Group> common=commonGroups(chatPicks);if(common.isEmpty()){chatPicks.clear();return;}
+        Protocol.Group g=common.contains(selected)?selected:common.get(0);
+        List<String> names=new ArrayList<>();for(String fp:chatPicks)names.add(memberName(g,fp));
+        String label="Chat with "+String.join(", ",names)+(common.size()>1||vault.groups.size()>1?" · "+g.name:"");
+        composer.setVisibility(View.VISIBLE);Button go=primary(label,()->openChat(g,Inbox.key(chatPicks,false)));go.setContentDescription("Start chat");composer.addView(go);
+    }
+    /** A row on the New chat screen: avatar, name, a line under it and, for people, a tick on the right. */
+    private View pickRow(View avatar,String name,String sub,View tick,Runnable tap){
+        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(0,dp(8),0,dp(8));row.addView(avatar);
+        LinearLayout col=column();TextView n=tight(label(name,17,WHITE));n.setSingleLine(true);n.setEllipsize(android.text.TextUtils.TruncateAt.END);col.addView(n);
+        TextView s=tight(label(sub,13,MUTED));s.setSingleLine(true);s.setEllipsize(android.text.TextUtils.TruncateAt.END);col.addView(s);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(12),0,dp(8),0);row.addView(col,p);
+        if(tick!=null)row.addView(tick,new LinearLayout.LayoutParams(dp(28),dp(28)));
+        row.setClickable(true);row.setContentDescription(name);row.setOnClickListener(v->tap.run());return row;
     }
     private void messages() {
         LinearLayout head=new LinearLayout(this);head.setGravity(Gravity.CENTER_VERTICAL);TextView t=label("Chats",27,WHITE);t.setTypeface(null,Typeface.BOLD);head.addView(t,new LinearLayout.LayoutParams(0,-2,1));
@@ -777,7 +811,7 @@ public final class MainActivity extends FragmentActivity {
         String text=all?"Every message you send here is encrypted for each member of "+g.name+":\n"+list+"\n\nNew members get messages sent after they join. To write to only some people, start a direct chat; the others can't open it."
                        :"Only these people can open messages sent here:\n"+list+"\n\nOther members of "+g.name+" can't open them.";
         AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(all?"Who gets these":"Who gets these").setMessage(text).setNegativeButton("Close",null);
-        if(all)b.setPositiveButton("Message someone privately",(d,w)->{selected=g;recipients.clear();page="new-chat";render();});
+        if(all)b.setPositiveButton("Message someone privately",(d,w)->{selected=g;chatPicks.clear();page="new-chat";render();});
         else b.setPositiveButton("Open the group chat",(d,w)->openChat(g,Inbox.EVERYONE));
         transientDialog=b.show();
     }
@@ -856,7 +890,7 @@ public final class MainActivity extends FragmentActivity {
     }
     private void composer(Protocol.Group g,String key){
         composer.setVisibility(View.VISIBLE);
-        if(sendUri!=null){LinearLayout chip=new LinearLayout(this);chip.setGravity(Gravity.CENTER_VERTICAL);TextView n=tight(label("📎 "+sendName,14,WHITE));n.setSingleLine(true);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);chip.addView(n,new LinearLayout.LayoutParams(0,-2,1));chip.addView(pill("Remove",()->{sendUri=null;sendName=null;render();}));composer.addView(chip);}
+        if(sendUri!=null){LinearLayout chip=new LinearLayout(this);chip.setGravity(Gravity.CENTER_VERTICAL);TextView n=tight(label("📎 "+sendName,14,WHITE));n.setSingleLine(true);n.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);chip.addView(n,new LinearLayout.LayoutParams(0,-2,1));chip.addView(pill("Remove",()->{sendUri=null;sendName=null;dropCameraFiles();render();}));composer.addView(chip);}
         if(ttlMillis>0||viewOnce)composer.addView(tight(label(optionsText(),12,GREEN)));
         MessageRecord last=undoRecord==null?null:current(undoRecord);
         if(last!=null&&last.group.equals(g.id)&&Inbox.key(last,ownId).equals(key)){
@@ -868,7 +902,7 @@ public final class MainActivity extends FragmentActivity {
             LinearLayout.LayoutParams bp=new LinearLayout.LayoutParams(-1,-2);bp.setMargins(0,0,0,dp(6));composer.addView(bar,bp);
         }
         LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.BOTTOM);
-        row.addView(iconButton("+","Attach a file or photo",()->pickFile("attach")));
+        row.addView(iconButton("+","Attach a file or photo",()->pickFile("attach")));row.addView(iconButton("📷","Take a photo",this::takePhoto));
         EditText e=editor(Inbox.EVERYONE.equals(key)?"Message everyone":"Message "+chatName(g,key),true);e.setGravity(Gravity.CENTER_VERTICAL);e.setMaxLines(5);e.setPadding(dp(14),dp(10),dp(14),dp(10));e.setBackground(shape(CARD,22,LINE));e.setText(draft);e.setSelection(e.length());e.setContentDescription("Message to "+chatName(g,key));
         boolean mentionable=audience(g,key).size()>1;
         e.addTextChangedListener(new android.text.TextWatcher(){
@@ -978,6 +1012,32 @@ public final class MainActivity extends FragmentActivity {
         String body=sendUri==null?Inbox.encode(text,ranges):"";
         sealAndSend(g,key,route,body,mentioned);
     }
+    /**
+     * 2.4.0: take a photo now and attach it. The phone's camera app writes the picture straight into
+     * Enigma's private cache (cache/camera, shared only with that app for this one capture); Enigma
+     * encrypts it like any attachment and deletes the plain picture once it is sent, removed, when
+     * the chat changes, on lock, and at every unlock.
+     */
+    private void takePhoto(){
+        if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){beginHandoff();cameraPermission.launch(android.Manifest.permission.CAMERA);return;}
+        takePhotoNow();
+    }
+    private void takePhotoNow(){
+        try{
+            dropCameraFiles();File dir=new File(getCacheDir(),"camera");if(!dir.exists()&&!dir.mkdirs())throw new IOException("Could not prepare the camera");
+            String stamp=new java.text.SimpleDateFormat("yyyy-MM-dd HH.mm.ss",Locale.ROOT).format(new Date());cameraFile=new File(dir,"Photo "+stamp+".jpg");if(!cameraFile.createNewFile())cameraFile=File.createTempFile("Photo "+stamp+" ",".jpg",dir);Uri uri=FileProvider.getUriForFile(this,getPackageName()+".files",cameraFile);
+            beginHandoff();takePicture.launch(uri);
+        }catch(ActivityNotFoundException e){handoff=false;dropCameraFiles();error("No camera app is available. Attach a photo with + instead.");}
+        catch(Exception e){handoff=false;dropCameraFiles();error(e.getMessage()==null?"The camera could not be opened":e.getMessage());}
+    }
+    private void tookPhoto(boolean ok){
+        File f=cameraFile;
+        if(!ok||f==null||!f.isFile()||f.length()==0||vault==null){dropCameraFiles();return;}
+        if(group(chatGroup)==null||chatKey==null){dropCameraFiles();return;}
+        attach(FileProvider.getUriForFile(this,getPackageName()+".files",f));
+    }
+    /** Deletes plain photos taken for a message (they are encrypted before sending). */
+    private void dropCameraFiles(){cameraFile=null;File[] files=new File(getCacheDir(),"camera").listFiles();if(files!=null)for(File f:files)f.delete();}
     private void attach(Uri uri){
         work(()->{String name="file";try(Cursor cursor=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE},null,null,null)){
                 if(cursor!=null && cursor.moveToFirst()){int n=cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME),s=cursor.getColumnIndex(OpenableColumns.SIZE);if(n>=0&&cursor.getString(n)!=null)name=cursor.getString(n);if(s>=0 && !cursor.isNull(s) && cursor.getLong(s)>SealedProtocol.MAX_CONTENT)throw new IOException("Files must be 50 MB or smaller");}}
@@ -1009,7 +1069,7 @@ public final class MainActivity extends FragmentActivity {
             }finally{Arrays.fill(content,(byte)0);}
         },value->{
             android.text.SpannableStringBuilder typedDraft=uri==null&&message!=null?new android.text.SpannableStringBuilder(message.getText()):null;
-            sendUri=null;sendName=null;draft=new android.text.SpannableStringBuilder();viewOnce=false;if(message!=null)message.setText("");page="chat";render();
+            sendUri=null;sendName=null;dropCameraFiles();draft=new android.text.SpannableStringBuilder();viewOnce=false;if(message!=null)message.setText("");page="chat";render();
             @SuppressWarnings("unchecked") List<String> reduced=(List<String>)value[1];
             if(!reduced.isEmpty())Toast.makeText(this,"Reduced protection for "+String.join(", ",reduced)+": no one-time keys left. They refill when that person messages you.",Toast.LENGTH_LONG).show();
             dispatch(route,value[0],chatName(g,key),(MessageRecord)value[2],typedDraft);
@@ -1246,7 +1306,7 @@ public final class MainActivity extends FragmentActivity {
     private void checkHistoryPacket(MessageRecord r)throws Exception{Protocol.Group g=group(r.group);if(g==null || r.packet.isEmpty() || System.currentTimeMillis()>=g.expires || (r.expiresAt>0 && System.currentTimeMillis()>=r.expiresAt))throw new SecurityException("This message has expired or its group is gone");}
     private void pickFile(String action){fileAction=action;beginHandoff();openFile.launch(new String[]{"*/*"});}
     private File cacheFile()throws IOException {File directory=new File(getCacheDir(),"encrypted");if(!directory.exists() && !directory.mkdirs())throw new IOException("Could not prepare file storage");return File.createTempFile("enigma-",".enigma",directory);}
-    private void cleanupCache(){File directory=new File(getCacheDir(),"encrypted");File[] files=directory.listFiles();if(files!=null)for(File file:files)if(file.lastModified()<System.currentTimeMillis()-86400000L)file.delete();}
+    private void cleanupCache(){dropCameraFiles();File directory=new File(getCacheDir(),"encrypted");File[] files=directory.listFiles();if(files!=null)for(File file:files)if(file.lastModified()<System.currentTimeMillis()-86400000L)file.delete();}
     private void pickedFile(Uri uri){if("attach".equals(fileAction))attach(uri);else if("decrypt".equals(fileAction))receiveFile(uri,MessageRecord.ROUTE_FILE);}
     private void checkPreparedFile()throws Exception{Protocol.Group g=group(fileGroupId);if(g==null || System.currentTimeMillis()>=g.expires || (preparedExpiresAt>0 && System.currentTimeMillis()>=preparedExpiresAt))throw new SecurityException("This file has expired or its group is gone");}
     private void guide(){
@@ -1404,7 +1464,7 @@ public final class MainActivity extends FragmentActivity {
     private void lockNow(){
         stopNearby();
         session++;sessionLocked=true;handoff=false;pendingHandover=null;pendingDraft=null;handingOver=false;undoRecord=null;undoDraft=null;for(int ri=0;ri<RELAYS;ri++){relayPolling[ri]=-1;relayLink.set(ri,"");relayStatus.set(ri,"");relayRun.incrementAndGet(ri);}biometricAttempt++;wipeSecrets();if(biometricPrompt!=null){biometricPrompt.cancelAuthentication();biometricPrompt=null;}if(vault==null){if(transientDialog!=null)transientDialog.dismiss();setEnabled(root,true);lockScreen();return;}Vault previous=vault;restoredGroup=selected==null?null:selected.id;vault=null;selected=null;recipients.clear();stopMotion();
-        if(transientDialog!=null)transientDialog.dismiss();transientDialog=null;if(message!=null)message.setText("");clearResult();sendUri=null;sendName=null;viewRecord=null;viewTitle=null;viewText=null;if(viewImage!=null){viewImage.recycle();viewImage=null;}if("viewer".equals(page))page="chat";closeVerified();encryptedFile=null;draft=new android.text.SpannableStringBuilder();texts.clear();
+        if(transientDialog!=null)transientDialog.dismiss();transientDialog=null;if(message!=null)message.setText("");clearResult();sendUri=null;sendName=null;dropCameraFiles();viewRecord=null;viewTitle=null;viewText=null;if(viewImage!=null){viewImage.recycle();viewImage=null;}if("viewer".equals(page))page="chat";closeVerified();encryptedFile=null;draft=new android.text.SpannableStringBuilder();texts.clear();
         worker.execute(previous::close);if(!isDestroyed()){setEnabled(root,true);lockScreen();}
         for(Bitmap b:thumbs.values())b.recycle();thumbs.clear();
     }

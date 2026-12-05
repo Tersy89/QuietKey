@@ -1,3 +1,48 @@
+Enigma 2.4.0 (versionCode 22): take a photo in the chat, simpler New chat - 5 December 2026
+
+Owner requests: add taking a photo live in the app, not just as an attachment; make New chat simple
+(select an existing group, or one or more people, with one selector instead of a drop-down, a big
+button and check boxes). Built: a camera button beside + opens the phone's camera app with an output
+file in Enigma's private cache; the photo is attached like a file and the plain file is deleted after
+sealing, on Remove, on chat change, on lock and at unlock. New chat is one list: groups (tap to open
+the group chat), then people with ticks; a "Chat with ..." button appears at the bottom; people who
+share no group with those ticked are greyed out. Includes the 2.3.1 app-name change. Enigma.apk rebuilt
+(debug-signed, 2.4.0, 6,410,122 bytes, SHA-256
+3460afc1a1e83619cd4edf51e8bec755540d363be4204a874bfdf4d54d4222d0). docs/screenshots and the user guide's pictures
+regenerated from ScreenshotTest demo data.
+
+Executed on this PC: gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug:
+success, 91 app JVM tests, 0 failures; lint 0 errors, 35 warnings. Disposable EnigmaShots emulator
+(Android 15), app data cleared before each run: ScreenshotTest OK three runs in a row (camera button
+present; a photo file handed back as the camera result is attached and Remove deletes it; New chat:
+tick Sam, tick Jordan, button names both, opens their small chat). The first versions of that check
+failed in the test itself (it expected the button and chat header in one fixed order, but the order
+follows random test keys); fixed. Default instrumentation run OK (8 tests). By hand on the emulator
+with adb and uiautomator: 📷 asked for the camera permission, opened the emulator's camera app, the
+picture taken came back as "Photo 2026-12-05 17.30.22.jpg" in the draft (the file was in
+cache/camera, mode 600); sending it through the share sheet sealed it and the plain file was gone;
+a second photo removed from the draft was deleted too.
+Not run: physical phones; a real camera app other than the emulator's; denying the permission;
+receiving the photo on a second phone. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
+Enigma 2.3.1 (versionCode 21): app name "Enigma" - 5 December 2026
+
+Owner request: remove "(test)" from the app name. The debug build's app_name is now "Enigma"; the
+package ID stays app.quietkey.debug and the debug signer is unchanged, so it installs over earlier
+builds and keeps data. README, TESTING and the user guide no longer say "Enigma (test)". Enigma.apk
+rebuilt (debug-signed, 2.3.1, 6,408,122 bytes, SHA-256
+2d52b01f7091e2ef980d0ef64e16c278c5b4fed13ce84cdc067abc7e25a304f0).
+
+Executed on this PC: gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug:
+success, 91 app JVM tests, 0 failures; lint 0 errors. aapt dump badging on the APK: application-label
+'Enigma', package app.quietkey.debug, versionCode 21, versionName 2.3.1-debug.
+Not run: emulator or phone tests (no code changed); installing over 2.3.0 on a phone. Not an
+independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.3.0 (versionCode 20): share a relay from a phone - 5 December 2026
 
 Owner request: let someone share a relay they are already connected to, as a QR, from the relay setup

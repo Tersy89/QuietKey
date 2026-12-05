@@ -1,3 +1,4 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <cache-path name="encrypted_packages" path="encrypted/" />
+    <cache-path name="camera_photos" path="camera/" />
 </paths>

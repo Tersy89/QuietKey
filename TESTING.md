@@ -27,7 +27,7 @@ If script policy blocks the helper, use powershell -NoProfile -ExecutionPolicy B
 .\tools\dev.ps1 device-tests -Serial YOUR_PHONE_SERIAL
 ```
 
-Alternatively sign into GitHub and download root [Enigma.apk from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk), then open/install it. It is Enigma (test), app.quietkey.debug, and uses the previous debug signer. Update both pairing devices to 0.4.4. Manual installation does not run instrumentation tests.
+Alternatively sign into GitHub and download root [Enigma.apk from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk), then open/install it. It is Enigma, app.quietkey.debug, and uses the previous debug signer. Update both pairing devices to 0.4.4. Manual installation does not run instrumentation tests.
 
 Use disposable development data. To retain an installation, install over it and keep the signing key; uninstall/clear-data loses its keys. Do not uninstall to bypass a signing mismatch. Old data/format compatibility is not a supported release commitment.
 
@@ -36,6 +36,13 @@ Use disposable development data. To retain an installation, install over it and 
 `gradlew testDebugUnitTest` runs the pure-Java tests, with no phone or emulator needed. `SealedProtocolTest`, `JoinProtocolTest`, `JoiningFlowTest`, `LocalJoinTest`, `JoinBootstrapTest` and `InboxTest` cover the protocol: one-time keys, multiple recipients, group binding, key pools, entropy, joining, introductions, transport frames and labels. Since 2.0.0 they also cover the signed everyone flag and mentions (only recipients can be mentioned, tampering fails), refusal of ENG5 packages with an update hint, group/direct/small conversation threading independent of route (including 1.x records), and mention display and encoding. `SealedProtocolTest` also checks that damaging either the X25519 or the ML-KEM half of a key stops decryption, and that a signature needs both its Ed25519 and ML-DSA halves. It also checks that removing or blocking a member deletes the keys shared with them unless they are still in another group, and that the owner reserve is kept. `PinBoxTest` covers the PIN key, panic PIN and stored attempt count.
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
+
+## 2.4.0 - take a photo, simpler New chat
+
+1. In a chat, tap 📷. Allow the camera the first time. The camera app opens; take a picture and confirm. Back in Enigma the draft shows "📎 Photo <date time>.jpg"; send it and the other phone sees the photo.
+2. Take a photo, then Remove it from the draft; take another and switch to a different chat: nothing is sent.
+3. Deny the camera permission: Enigma says it needs the camera and + still works.
+4. Chats → New chat: groups at the top (tap one: its group chat opens); people below with the groups they're in. Tick one person: the button reads "Chat with <name>"; tick a second: "Chat with <name>, <name>". Someone who shares no group with your ticks is greyed out and says so when tapped.
 
 ## 2.3.0 - share a relay from a phone
 
@@ -203,6 +210,8 @@ RelayLinkTest (JVM) checks the relay setting: the setup link the relay prints is
 
 RelayEndToEndTest (JVM, 2.1.0) sends a real ENG6 message from one member to two others through the real relay program and checks each opens it, an outsider's mailbox stays empty, and the relay deletes it once both have collected; relay notes travel as ordinary packages, parse strictly, and pad to the same size as a short message. The relay module's own tests (RelayCoreTest, RelayServerTest, RelayMainTest; 16, one of which runs only on macOS/Linux) cover admission by access code, mailbox signatures, ownership, retention, quotas, long polling, code rotation, reading an R1 state, and showing the join link on demand (the saved join-qr.png scans back to the link; typed join, status and new-code; a new code survives a restart; the state folder is owner-only on POSIX systems).
 
+ScreenshotTest (2.4.0) also checks the 📷 button, attaches a photo file the way the camera result does and checks Remove deletes the plain file, and drives New chat: tick Sam, tick Jordan, the button names both, and it opens their small chat.
+
 RelayLinkTest also checks (2.3.0) that the QR a phone shows to share its relay scans back to the same address, key pin and access code at two sizes.
 
 RelayChoiceTest (JVM, 2.2.0) covers remembering several relays per member (newest first, no duplicates, capped, 2.1.0 single-pin entries) and the order a message tries the relays (primary first; the relay everyone is on first; no relay set).
@@ -219,7 +228,7 @@ adb pull /sdcard/Android/data/app.quietkey.debug/files/screenshots/. docs/screen
 
 ## Destructive reset — disposable installation only
 
-Device → Reset app & delete local data: require current passphrase, then exact RESET. Empty/wrong confirmation or Cancel preserves data. Valid reset closes the app and deletes its local keys/groups/history/setup/cache, revokes permissions and creates a different fingerprint on next setup. External original/exported/shared files remain. Forgotten-password reset is Android Settings → Apps → Enigma (test) → Storage → Clear data.
+Device → Reset app & delete local data: require current passphrase, then exact RESET. Empty/wrong confirmation or Cancel preserves data. Valid reset closes the app and deletes its local keys/groups/history/setup/cache, revokes permissions and creates a different fingerprint on next setup. External original/exported/shared files remain. Forgotten-password reset is Android Settings → Apps → Enigma → Storage → Clear data.
 
 The emulator-only full-reset harness takes enigmaUiTest=true plus enigmaResetTest=true. Reset intentionally kills instrumentation; a subsequent Keystore test with recorded beforeIdentity checks a new identity. It is never part of the normal phone helper.
 

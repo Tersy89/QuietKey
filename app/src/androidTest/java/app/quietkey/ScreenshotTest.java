@@ -44,8 +44,18 @@ public final class ScreenshotTest {
             dismiss(s);back(s);waitFor(s,"GROUP CHATS");
             clickRow(s,"Sam");waitFor(s,"Direct \u00b7 only Sam \u00b7 Family");Thread.sleep(1500);shot(s,"05-message");
             s.onActivity(a->assertTrue(((View)findDescription(a.getWindow().getDecorView(),"Photo beach.jpg").getParent()).performClick()));waitFor(s,"Back to chat");shot(s,"04-photo");
-            back(s);waitFor(s,"Direct \u00b7 only Sam \u00b7 Family");back(s);
-            click(s,"New chat");waitFor(s,"OR CHOOSE PEOPLE");shot(s,"12-new-chat");
+            back(s);waitFor(s,"Direct \u00b7 only Sam \u00b7 Family");
+            // 2.4.0 photo: the camera button is there; a photo the camera app saved is attached like a file.
+            s.onActivity(a->assertNotNull("camera button",findDescription(a.getWindow().getDecorView(),"Take a photo")));
+            s.onActivity(a->{try{java.io.File dir=new java.io.File(a.getCacheDir(),"camera");assertTrue(dir.isDirectory()||dir.mkdirs());java.io.File f=new java.io.File(dir,"Photo-test.jpg");
+                android.graphics.Bitmap bm=android.graphics.Bitmap.createBitmap(64,48,android.graphics.Bitmap.Config.ARGB_8888);bm.eraseColor(0xff336699);try(java.io.FileOutputStream o=new java.io.FileOutputStream(f)){bm.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,o);}
+                java.lang.reflect.Field c=MainActivity.class.getDeclaredField("cameraFile");c.setAccessible(true);c.set(a,f);java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod("tookPhoto",boolean.class);m.setAccessible(true);m.invoke(a,true);}catch(Exception e){throw new AssertionError(e);}});
+            waitFor(s,"\ud83d\udcce Photo-test.jpg");click(s,"Remove");
+            s.onActivity(a->{java.io.File[] left=new java.io.File(a.getCacheDir(),"camera").listFiles();assertTrue("plain photo deleted on Remove",left==null||left.length==0);});
+            back(s);waitFor(s,"GROUP CHATS");
+            // 2.4.0 New chat: one list, groups then people with ticks, one button.
+            click(s,"New chat");waitFor(s,"PEOPLE");clickRow(s,"Sam");waitStarts(s,"Chat with Sam");clickRow(s,"Jordan");waitStarts(s,"Chat with Sam, Jordan");shot(s,"12-new-chat");
+            s.onActivity(a->assertTrue(findDescription(a.getWindow().getDecorView(),"Start chat").performClick()));{long until=System.currentTimeMillis()+30000;boolean ok=false;while(!ok&&System.currentTimeMillis()<until){java.util.concurrent.atomic.AtomicBoolean f=new java.util.concurrent.atomic.AtomicBoolean();s.onActivity(a->f.set(find(a.getWindow().getDecorView(),"Only Sam, Jordan \u00b7 Family")!=null||find(a.getWindow().getDecorView(),"Only Jordan, Sam \u00b7 Family")!=null));ok=f.get();if(!ok)Thread.sleep(200);}assertTrue("small chat with Sam and Jordan opened",ok);}
             back(s);click(s,"Open received");waitFor(s,"Open .enigma file");shot(s,"07-receive");
             click(s,"Device");click(s,"Security & unlock");waitFor(s,"Lock Enigma now");shot(s,"11-security");
             click(s,"Device");click(s,"Relay server: not set");waitFor(s,"Scan the relay's QR code");shot(s,"13-relay");
@@ -160,6 +170,8 @@ public final class ScreenshotTest {
                 ok.set(v!=null&&v.isShown());});if(ok.get())return;Thread.sleep(200);}
         fail("Screen did not show "+text);
     }
+    private static TextView startsWith(View v,String text){if(v instanceof TextView&&((TextView)v).getText().toString().startsWith(text))return (TextView)v;if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){TextView f=startsWith(g.getChildAt(i),text);if(f!=null)return f;}}return null;}
+    private static void waitStarts(ActivityScenario<MainActivity> s,String text)throws Exception{long until=System.currentTimeMillis()+30000;while(System.currentTimeMillis()<until){java.util.concurrent.atomic.AtomicBoolean ok=new java.util.concurrent.atomic.AtomicBoolean();s.onActivity(a->ok.set(startsWith(a.getWindow().getDecorView(),text)!=null));if(ok.get())return;Thread.sleep(200);}fail("Screen did not show "+text);}
     private static void click(ActivityScenario<MainActivity> s,String text){s.onActivity(a->{TextView v=find(a.getWindow().getDecorView(),text);if(v==null){try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("transientDialog");f.setAccessible(true);android.app.Dialog d=(android.app.Dialog)f.get(a);if(d!=null)v=find(d.getWindow().getDecorView(),text);}catch(Exception e){throw new AssertionError(e);}}assertNotNull(text,v);assertTrue(text,v.performClick());});}
     private static View findDescription(View view,String description){
         CharSequence d=view.getContentDescription();if(d!=null&&description.contentEquals(d))return view;
