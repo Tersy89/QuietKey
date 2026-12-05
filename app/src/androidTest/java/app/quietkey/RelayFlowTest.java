@@ -26,12 +26,14 @@ import org.junit.runner.RunWith;
  * installation. The test seeds Alex's phone with a group shared with "Sam", then plays Sam with
  * Sam's own keys through the relay: Alex's phone must announce itself, receive Sam's message by
  * itself (tagged "via relay"), reply by relay automatically, and show ✓✓ once Sam's receipt arrives.
+ * 2.2.0: a second test sets a primary relay that is down and the real relay as the backup: the reply
+ * must go through the backup, and with both down the phone must say so and offer another way.
  */
 @RunWith(AndroidJUnit4.class)
 public final class RelayFlowTest {
     private static final String PASS="Relay test passphrase",PIN="2580";
     private static final Entropy ENTROPY=new Entropy();
-    Identity sam;KeyPools samPools=new KeyPools();String samFp,alexFp;Protocol.Group family;RelayLink link;
+    Identity sam;KeyPools samPools=new KeyPools();String samFp,alexFp;Protocol.Group family;RelayLink link,primaryDown;boolean backup;
 
     @Test public void messagesTravelThroughTheRelayBothWays()throws Exception{
         String arg=InstrumentationRegistry.getArguments().getString("enigmaRelay");
@@ -42,7 +44,7 @@ public final class RelayFlowTest {
         link=RelayLink.parse(arg);seed(context);
         try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
             waitFor(s,"Unlock Enigma");setEditor(s,null,PASS);click(s,"Unlock");waitFor(s,"Enter your PIN");setEditor(s,null,PIN);click(s,"Unlock");waitFor(s,"GROUP CHATS");
-            waitField(s,"relayStatus","connected");
+            waitRelay(s,0,"connected");
 
             // 1. Alex's phone tells the group it is on this relay.
             List<SealedProtocol.Opened> got=collect(1);
@@ -70,6 +72,49 @@ public final class RelayFlowTest {
             clickRow(s,"Send by: Relay (all on relay) ▾");Thread.sleep(1200);shot(s,"r3-send-by");dismiss(s);
             clickDescription(s,"Back to chats");waitFor(s,"GROUP CHATS");click(s,"Device");waitContains(s,"· connected");clickRow(s,"Relay server: 10.0.2.2:"+link.port+" · connected");waitFor(s,"Connected: collecting your messages");shot(s,"r4-relay");
         }
+    }
+
+    @Test public void aMessageFailsOverToTheBackupRelay()throws Exception{
+        String arg=InstrumentationRegistry.getArguments().getString("enigmaRelay");
+        Assume.assumeTrue(arg!=null&&!arg.isEmpty());
+        Assume.assumeTrue(Build.FINGERPRINT.contains("generic")||Build.MODEL.contains("sdk_gphone"));
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        Assume.assumeFalse("Runs on a fresh installation; the first test used it",new PasswordLock(context).configured());
+        link=RelayLink.parse(arg);
+        // Nothing listens on port 9 of the PC: a primary relay that is down (its own, different key).
+        RelayLink down=new RelayLink(link.host,9,Protocol.random(32),Protocol.random(16)),down2=new RelayLink(link.host,9,Protocol.random(32),Protocol.random(16));
+        backup=true;primaryDown=down;seed(context);
+        try(ActivityScenario<MainActivity> s=ActivityScenario.launch(MainActivity.class)){
+            waitFor(s,"Unlock Enigma");setEditor(s,null,PASS);click(s,"Unlock");waitFor(s,"Enter your PIN");setEditor(s,null,PIN);click(s,"Unlock");waitFor(s,"GROUP CHATS");
+            waitRelay(s,1,"connected");
+            RelayControl note=RelayControl.parse(collect(1).get(0).body);assertEquals("announced on the backup",link.pinText(),note.pin);
+            // Sam is on both relays (says so for each, through the one that works).
+            put(sealFromSam(RelayControl.NAME,RelayControl.MIME,RelayControl.onRelay(down.pinText()),false));
+            put(sealFromSam(RelayControl.NAME,RelayControl.MIME,RelayControl.onRelay(link.pinText()),false));
+            await(s,"Sam on both relays",a->{String pins=vault(a).relayPeers.get(samFp);return RelayChoice.on(pins,down.pinText())&&RelayChoice.on(pins,link.pinText());});
+            clickRow(s,"Family");waitFor(s,"Send by: Relay (all on relay) ▾");
+            setEditor(s,"Message to Family","Primary is down, this goes by the backup");clickDescription(s,"Send");
+            waitContains(s,"✓ relay");
+            List<SealedProtocol.Opened> got=collect(1);assertEquals("Primary is down, this goes by the backup",new String(got.get(0).body,StandardCharsets.UTF_8));
+            // Both down: the phone says so, keeps the message marked not sent and offers another way.
+            s.onActivity(a->vault(a).relay2=down2.toLink());
+            setEditor(s,"Message to Family","Nothing gets through");clickDescription(s,"Send");
+            await(s,"Both relays are down",a->dialogShows(a,"Both relays are down"));
+            await(s,"another way offered",a->dialogShows(a,"Send another way")||dialogShows(a,"Send by Signal"));
+            shot(s,"f1-both-down");dismiss(s);waitContains(s,"relay · not sent, tap to retry");shot(s,"f2-not-sent");
+            s.onActivity(a->vault(a).relay2=link.toLink());
+            clickDescription(s,"Back to chats");waitFor(s,"GROUP CHATS");click(s,"Device");waitContains(s,"+ backup");clickRow(s,"Relay server: 10.0.2.2:9 + backup");waitFor(s,"BACKUP RELAY");Thread.sleep(1500);shot(s,"f3-relay-page");
+        }
+    }
+    private static Vault vault(MainActivity a){try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("vault");f.setAccessible(true);return (Vault)f.get(a);}catch(Exception e){throw new AssertionError(e);}}
+    private static boolean dialogShows(MainActivity a,String text){
+        try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("transientDialog");f.setAccessible(true);android.app.Dialog d=(android.app.Dialog)f.get(a);
+            return d!=null&&d.isShowing()&&find(d.getWindow().getDecorView(),text,true)!=null;}catch(Exception e){throw new AssertionError(e);}
+    }
+    private static void waitRelay(ActivityScenario<MainActivity> s,int slot,String value)throws Exception{
+        AtomicReference<String> last=new AtomicReference<>();
+        try{await(s,"relay "+slot+" "+value,a->{try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("relayStatus");f.setAccessible(true);last.set(String.valueOf(((java.util.concurrent.atomic.AtomicReferenceArray<?>)f.get(a)).get(slot)));return value.equals(last.get());}catch(Exception e){throw new AssertionError(e);}});}
+        catch(AssertionError e){throw new AssertionError("relay "+slot+" was \""+last.get()+"\"",e);}
     }
 
     // ---- Sam, outside the app ----
@@ -103,7 +148,7 @@ public final class RelayFlowTest {
         v.pools.setTheirBackup(samFp,sam.publicKey,samPools.backup(sam,ENTROPY,now));v.pools.addTheirs(samFp,sam.publicKey,samPools.issue(sam,ENTROPY,alexFp,KeyPools.POOL,now));
         samPools.setTheirBackup(alexFp,v.identity.publicKey,v.pools.backup(v.identity,ENTROPY,now));samPools.addTheirs(alexFp,v.identity.publicKey,v.pools.issue(v.identity,ENTROPY,samFp,KeyPools.POOL,now));
         family.members.put(samFp,Protocol.b64(sam.publicKey.encode()));family.memberNames.put(samFp,"Sam");family.memberStatus.put(samFp,"Joined");JoinProtocol.signRoster(family,v.identity,v.pools,ENTROPY,Collections.emptyMap());
-        v.relay=link.toLink();v.save();
+        if(backup){v.relay=primaryDown.toLink();v.relay2=link.toLink();}else v.relay=link.toLink();v.save();
         // Sam's copy of the group: same ID, secret and members (what joining would have given Sam).
         Protocol.Group copy=new Protocol.Group(family.id,family.name,family.seed.clone(),family.expires,family.owner);copy.members.putAll(family.members);copy.memberNames.putAll(family.memberNames);copy.rosterRevision=family.rosterRevision;copy.roster=family.roster;
         v.close();family=copy;

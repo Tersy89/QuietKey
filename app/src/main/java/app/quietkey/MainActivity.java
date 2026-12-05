@@ -83,7 +83,7 @@ public final class MainActivity extends FragmentActivity {
     /** 2.0.2: the message just handed over, offered for Undo above the composer until the owner moves on. */
     private MessageRecord undoRecord;private android.text.SpannableStringBuilder undoDraft;
     /** 2.1.0 relay: the poller's session and link, its status for the relay page, and how an opened file reached us. */
-    private int relayPolling=-1;private volatile String relayLink="",relayStatus="";private String incomingRoute=MessageRecord.ROUTE_FILE;
+    private final int[] relayPolling={-1,-1};private final java.util.concurrent.atomic.AtomicReferenceArray<String> relayLink=new java.util.concurrent.atomic.AtomicReferenceArray<>(new String[]{"",""}),relayStatus=new java.util.concurrent.atomic.AtomicReferenceArray<>(new String[]{"",""});private final java.util.concurrent.atomic.AtomicIntegerArray relayRun=new java.util.concurrent.atomic.AtomicIntegerArray(2);private String incomingRoute=MessageRecord.ROUTE_FILE;
     private static final int RELAY_TIMEOUT=15000,RELAY_WAIT=25;
     /** How long Enigma stays unlocked while a message is being handed to Signal, email or another app. */
     private static final long HANDOVER=120000;
@@ -106,7 +106,7 @@ public final class MainActivity extends FragmentActivity {
             returnedFromHandoff();if(vault==null){if(digest!=null)Arrays.fill(digest,(byte)0);error("Unlock and start camera capture again.");return;}captured(digest);
         });
         qrScanner=registerForActivityResult(new ScanContract(),result->{returnedFromHandoff();String code=result.getContents();if(code!=null&&vault!=null&&nearbyJoin!=null&&!nearbyJoin.closed()&&nearbyJoin.recipient())nearbyJoin.bootstrap(code);});
-        relayScanner=registerForActivityResult(new ScanContract(),result->{returnedFromHandoff();String code=result.getContents();if(code!=null&&vault!=null)saveRelay(code,null);});
+        relayScanner=registerForActivityResult(new ScanContract(),result->{returnedFromHandoff();String code=result.getContents();if(code!=null&&vault!=null)saveRelay(relayTarget,code,null);});
         permissions=registerForActivityResult(new ActivityResultContracts.RequestMultiplePermissions(),granted->{returnedFromHandoff();Runnable next=afterPermission;afterPermission=null;if(vault==null||next==null)return;
             if(!granted.isEmpty()&&!granted.containsValue(false))next.run();else error(Build.VERSION.SDK_INT>=33?"Enigma needs Nearby devices permission to run its joining hotspot. Use Same Wi-Fi or By Signal or file instead.":"Android requires Location permission (and Location turned on) for the joining hotspot. Use Same Wi-Fi or By Signal or file instead.");});
         importJoin=registerForActivityResult(new ActivityResultContracts.OpenDocument(),uri->{returnedFromHandoff();if(uri!=null&&vault!=null)importedJoinFile(uri);});
@@ -201,84 +201,117 @@ public final class MainActivity extends FragmentActivity {
         body.addView(primary("How to use Enigma",this::guide));
         body.addView(button("Security & unlock",()->{page="security";render();}));
         body.addView(button("Default way to send: "+(validRoute(vault.defaultRoute)?routeTitle(vault.defaultRoute):"ask each time"),this::defaultRoutePicker));
-        body.addView(button(vault.relay.isEmpty()?"Relay server: not set":"Relay server: "+relayAddress()+(relayStatus.equals("connected")?" · connected":""),()->{page="relay";render();}));
+        body.addView(button(vault.relay.isEmpty()?"Relay server: not set":"Relay server: "+relayAddress()+(relayStatus.get(0).equals("connected")?" · connected":"")+(vault.relay2.isEmpty()?"":" + backup"),()->{page="relay";render();}));
         body.addView(button("My fingerprint",()->transientDialog=new AlertDialog.Builder(this).setTitle("My device fingerprint").setMessage(pretty(ownId)+"\n\nJoining shows check codes; compare this only if someone asks for it.").setPositiveButton("OK",null).show()));
         body.addView(button("Rename this device",()->editName("Device name",vault.deviceName,40,value->work(()->{vault.deviceName=value;for(Protocol.Group g:vault.groups)g.memberNames.put(ownId,value);persist();return true;},ok->render()))));
         if(vault.personalGroupId==null)body.addView(button("Create starter group with camera",()->{pendingName=vault.deviceName;capturePurpose="setup";beginHandoff();capture.launch(new Intent(this,CameraActivity.class).putExtra("purpose","setup"));}));
         body.addView(button("Reset app & delete local data",()->reauth("Confirm reset",this::confirmReset)));
     }
     /**
-     * One relay server for this phone, used for every group (owner request, 2.0.1). 2.1.0 (stage R2):
-     * messages travel through it. Anyone with the relay's join link can use it; it carries only
+     * Relay servers for this phone, used for every group (owner request, 2.0.1). 2.1.0 (stage R2):
+     * messages travel through them. Anyone with a relay's join link can use it; it carries only
      * end-to-end encrypted packages, can't tell who sent them, and deletes them once collected.
+     * 2.2.0: a primary and an optional secondary (backup) relay. The phone collects from both; a
+     * message goes through the primary and, if the primary doesn't accept it, through the backup.
      */
-    private RelayLink savedRelay(){try{return vault==null||vault.relay.isEmpty()?null:RelayLink.parse(vault.relay);}catch(RuntimeException e){return null;}}
-    private boolean relayReady(){RelayLink l=savedRelay();return l!=null&&l.hasCode();}
+    private static final int RELAYS=2;
+    private int relayTarget=0; // the slot the relay QR scanner fills
+    private String relayText(int slot){return vault==null?"":slot==0?vault.relay:vault.relay2;}
+    private void setRelayText(int slot,String link){if(slot==0)vault.relay=link;else vault.relay2=link;}
+    private RelayLink savedRelay(int slot){try{String t=relayText(slot);return t.isEmpty()?null:RelayLink.parse(t);}catch(RuntimeException e){return null;}}
+    private RelayLink savedRelay(){return savedRelay(0);}
+    /** This phone's usable relays by slot (primary, backup); null where none is set or it has no access code. */
+    private RelayLink[] relays(){RelayLink[] out=new RelayLink[RELAYS];for(int i=0;i<RELAYS;i++){RelayLink l=savedRelay(i);out[i]=l!=null&&l.hasCode()?l:null;}return out;}
+    private List<String> relayPins(){List<String> out=new ArrayList<>();for(RelayLink l:relays())out.add(l==null?null:l.pinText());return out;}
+    private boolean relayReady(){for(RelayLink l:relays())if(l!=null)return true;return false;}
+    private boolean onMyRelay(String fp){String pins=vault.relayPeers.get(fp);for(RelayLink l:relays())if(l!=null&&RelayChoice.on(pins,l.pinText()))return true;return false;}
+    private RelayLink relayWithPin(String pin){for(RelayLink l:relays())if(l!=null&&l.pinText().equals(pin))return l;return null;}
     private String relayAddress(){RelayLink l=savedRelay();return l==null?"damaged, set it again":l.address();}
+    private static String slotName(int slot){return slot==0?"primary relay":"backup relay";}
     /** Members (in any group here) whose phones said they collect from this relay. */
     private List<String> relayMembers(RelayLink l){
         LinkedHashSet<String> names=new LinkedHashSet<>();if(l==null)return new ArrayList<>(names);String pin=l.pinText();
-        for(Protocol.Group g:vault.groups)for(String fp:g.members.keySet())if(!fp.equals(ownId)&&pin.equals(vault.relayPeers.get(fp))&&SealedProtocol.member(g,fp)!=null)names.add(memberName(g,fp));
+        for(Protocol.Group g:vault.groups)for(String fp:g.members.keySet())if(!fp.equals(ownId)&&RelayChoice.on(vault.relayPeers.get(fp),pin)&&SealedProtocol.member(g,fp)!=null)names.add(memberName(g,fp));
         return new ArrayList<>(names);
     }
     private void relayPage(){
         title("Relay server");body.addView(button("Back to device",()->{page="identity";render();}));
         note("Your own server for Enigma messages: a computer, a Raspberry Pi or a cloud machine you control. It works alongside Signal and email, not instead of them. One setting for this phone, used by all your groups.");
-        RelayLink l=savedRelay();
-        if(l==null){
-            body.addView(primary("Scan the relay's QR code",()->{beginHandoff();relayScanner.launch(new ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the relay's join QR").setBeepEnabled(false).setOrientationLocked(true).setCaptureActivity(SecureCaptureActivity.class));}));
-            body.addView(button("Paste the join link",()->editName("Paste the join link (enigma-relay:1?…)","",600,value->saveRelay(value,null))));
-            note("Start enigma-relay on the server. It shows a QR code and an enigma-relay:1?… link. Anyone with that link can use the relay, so share it only with people you trust.");
-        }else{
-            body.addView(label("RELAY",10,GREEN));body.addView(label(l.address(),18,WHITE));
-            String status=relayStatus.equals("connected")?"Connected: collecting your messages":relayStatus.isEmpty()?"Connecting…":"Not connected: "+relayStatus;
-            body.addView(label(status,14,relayStatus.equals("connected")?GREEN:MUTED));
-            TextView pin=label("Key pin "+l.pinText(),12,MUTED);pin.setTextIsSelectable(true);body.addView(pin);
-            if(!l.hasCode())note("This link has no access code. Scan the relay's current join QR again.");
-            body.addView(label("ON THIS RELAY",10,GREEN));
-            List<String> who=relayMembers(l);
-            note(who.isEmpty()?"No one else yet. When someone in your groups joins this relay, their phone tells yours and they appear here. Chats where everyone is on the relay send by relay automatically.":String.join(", ",who)+". Chats where everyone is on the relay send by relay automatically.");
-            body.addView(primary("Test connection",()->testRelay(l)));
-            body.addView(button("Change relay",()->editName("Paste the new join link","",600,value->saveRelay(value,null))));
-            body.addView(button("Remove relay",()->transientDialog=new AlertDialog.Builder(this).setTitle("Remove this relay?").setMessage("Enigma stops collecting from "+l.address()+". Anything still waiting there for you stays until the relay's hold time ends. The relay itself keeps running.").setNegativeButton("Keep",null).setPositiveButton("Remove",(d,w)->work(()->{vault.relay="";persist();return true;},ok->{relayLink="";relayStatus="";relayPolling=-1;render();})).show()));
-        }
+        relaySection(0);relaySection(1);
         body.addView(label("HOW IT PROTECTS YOU",10,GREEN));
         note("Every message is end-to-end encrypted on your phone before it leaves, as with Signal or email: the relay can't read it. Sending connections carry no identity, so the relay can't tell who sent what. Only your phone can open your mailbox there. Messages are padded to hide their size, kept in the relay's memory only, and deleted once collected. The relay still sees IP addresses, timing and which mailbox gets something.");
     }
-    private void saveRelay(String text,String host){
+    private void scanRelay(int slot){relayTarget=slot;beginHandoff();relayScanner.launch(new ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt(slot==0?"Scan the relay's join QR":"Scan the backup relay's join QR").setBeepEnabled(false).setOrientationLocked(true).setCaptureActivity(SecureCaptureActivity.class));}
+    private void relaySection(int slot){
+        RelayLink l=savedRelay(slot);
+        if(l==null){
+            if(slot==0){
+                body.addView(primary("Scan the relay's QR code",()->scanRelay(0)));
+                body.addView(button("Paste the join link",()->editName("Paste the join link (enigma-relay:1?…)","",600,value->saveRelay(0,value,null))));
+                note("Start enigma-relay on the server. It shows a QR code and an enigma-relay:1?… link. Anyone with that link can use the relay, so share it only with people you trust.");
+            }else if(savedRelay(0)!=null){
+                body.addView(label("BACKUP RELAY",10,GREEN));
+                note("Optional: a second relay somewhere else. If the primary doesn't answer, messages go through the backup instead. People you write to need to be on it too.");
+                body.addView(button("Scan a backup relay's QR code",()->scanRelay(1)));
+                body.addView(button("Paste a backup join link",()->editName("Paste the backup relay's join link","",600,value->saveRelay(1,value,null))));
+            }
+            return;
+        }
+        body.addView(label(slot==0?"PRIMARY RELAY":"BACKUP RELAY",10,GREEN));body.addView(label(l.address(),18,WHITE));
+        String st=relayStatus.get(slot);
+        body.addView(label(st.equals("connected")?"Connected: collecting your messages":st.isEmpty()?"Connecting…":"Not connected: "+st,14,st.equals("connected")?GREEN:MUTED));
+        TextView pin=label("Key pin "+l.pinText(),12,MUTED);pin.setTextIsSelectable(true);body.addView(pin);
+        if(!l.hasCode())note("This link has no access code. Scan the relay's current join QR again.");
+        List<String> who=relayMembers(l);
+        note(who.isEmpty()?"On this relay: no one else yet. When someone in your groups joins it, their phone tells yours and they appear here.":"On this relay: "+String.join(", ",who)+".");
+        body.addView(slot==0?primary("Test connection",()->testRelay(l)):button("Test connection",()->testRelay(l)));
+        body.addView(button(slot==0?"Change relay":"Change backup relay",()->{if(slot==0)scanRelay(0);else scanRelay(1);}));
+        if(slot==1)body.addView(button("Make it the primary relay",()->work(()->{String a=vault.relay;vault.relay=vault.relay2;vault.relay2=a;persist();return true;},ok->{restartRelays();render();})));
+        String other=slot==0&&savedRelay(1)!=null?" Your backup relay becomes the primary.":"";
+        body.addView(button(slot==0?"Remove relay":"Remove backup relay",()->transientDialog=new AlertDialog.Builder(this).setTitle(slot==0?"Remove this relay?":"Remove the backup relay?").setMessage("Enigma stops collecting from "+l.address()+". Anything still waiting there for you stays until the relay's hold time ends. The relay itself keeps running."+other).setNegativeButton("Keep",null)
+            .setPositiveButton("Remove",(d,w)->work(()->{if(slot==0){vault.relay=vault.relay2;vault.relay2="";}else vault.relay2="";persist();return true;},ok->{restartRelays();render();})).show()));
+    }
+    private void saveRelay(int slot,String text,String host){
         RelayLink l;try{l=RelayLink.parseAllowingBlankHost(text,host);}catch(IllegalArgumentException e){error(e.getMessage());return;}
-        if(l==null){editName("The link has no address. Type the relay computer's address (e.g. 192.168.1.20)","",253,h->saveRelay(text,h));return;}
-        RelayLink saved=l;work(()->{vault.relay=saved.toLink();persist();return true;},ok->{page="relay";relayLink="";relayStatus="";relayPolling=-1;render();testRelay(saved);startRelay();});
+        if(l==null){editName("The link has no address. Type the relay computer's address (e.g. 192.168.1.20)","",253,h->saveRelay(slot,text,h));return;}
+        RelayLink other=savedRelay(1-slot);
+        if(other!=null&&other.pinText().equals(l.pinText())){error("That is already your "+slotName(1-slot)+". A backup needs to be a different relay.");return;}
+        RelayLink saved=l;work(()->{setRelayText(slot,saved.toLink());persist();return true;},ok->{page="relay";restartRelays();render();testRelay(saved);});
     }
     private void testRelay(RelayLink l){
         work(()->{try{l.probe(8000);return "";}catch(IOException e){return e.getMessage()==null?"The connection failed":e.getMessage();}},
-            failure->{transientDialog=new AlertDialog.Builder(this).setTitle(failure.isEmpty()?"Relay reached":"Relay not reached").setMessage(failure.isEmpty()?"Enigma reached the relay at "+l.address()+" over TLS 1.3, its key matches the QR and it accepted this phone's access code. Your groups are told you're on it, so they can send to you here.":failure).setPositiveButton("OK",null).show();if(failure.isEmpty()){relayPolling=-1;startRelay();}});
+            failure->{transientDialog=new AlertDialog.Builder(this).setTitle(failure.isEmpty()?"Relay reached":"Relay not reached").setMessage(failure.isEmpty()?"Enigma reached the relay at "+l.address()+" over TLS 1.3, its key matches the QR and it accepted this phone's access code. Your groups are told you're on it, so they can send to you here.":failure).setPositiveButton("OK",null).show();if(failure.isEmpty())restartRelays();});
     }
 
-    // ---------------------------------------------------------------- relay transport (2.1.0)
-    /** Starts collecting from the relay while Enigma is unlocked. One poller per unlock; locking stops it. */
+    // ---------------------------------------------------------------- relay transport (2.1.0; two relays 2.2.0)
+    /** Stops the relay pollers (each sees its run number change) and starts them again from the saved relays. */
+    private void restartRelays(){for(int i=0;i<RELAYS;i++){relayPolling[i]=-1;relayLink.set(i,"");relayStatus.set(i,"");relayRun.incrementAndGet(i);}startRelay();}
+    /** Starts collecting from each relay while Enigma is unlocked. One poller per relay per unlock; locking stops them. */
     private void startRelay(){
         if(vault==null||sessionLocked||!vault.setupCompleted||vault.identity==null)return;
-        RelayLink l=savedRelay();if(l==null||!l.hasCode()){relayLink="";return;}
-        if(relayPolling==session&&l.toLink().equals(relayLink))return;
-        int generation=session;relayPolling=generation;relayLink=l.toLink();Identity me=vault.identity;
-        Thread t=new Thread(()->relayLoop(generation,l,me),"relay-poll");t.setDaemon(true);t.start();
+        RelayLink[] all=relays();Identity me=vault.identity;
+        for(int i=0;i<RELAYS;i++){
+            RelayLink l=all[i];if(l==null){if(!relayLink.get(i).isEmpty()){relayLink.set(i,"");relayRun.incrementAndGet(i);}continue;}
+            if(relayPolling[i]==session&&l.toLink().equals(relayLink.get(i)))continue;
+            int generation=session,slot=i,run=relayRun.incrementAndGet(i);relayPolling[i]=generation;relayLink.set(i,l.toLink());
+            Thread t=new Thread(()->relayLoop(generation,slot,run,l,me),"relay-poll-"+i);t.setDaemon(true);t.start();
+        }
     }
-    private boolean relayActive(int generation,String link){return generation==session&&!sessionLocked&&link.equals(relayLink)&&!isDestroyed();}
-    private void setRelayStatus(int generation,String status){
-        ui.post(()->{if(generation!=session||status.equals(relayStatus))return;relayStatus=status;if(!busy&&(page.equals("relay")||page.equals("identity")))render();});
+    private boolean relayActive(int generation,int slot,int run){return generation==session&&!sessionLocked&&relayRun.get(slot)==run&&!isDestroyed();}
+    private void setRelayStatus(int generation,int slot,int run,String status){
+        ui.post(()->{if(generation!=session||relayRun.get(slot)!=run||status.equals(relayStatus.get(slot)))return;relayStatus.set(slot,status);if(!busy&&(page.equals("relay")||page.equals("identity")))render();});
     }
-    /** Long-polls this phone's mailbox; opens each package on the worker, then deletes it from the relay. */
-    private void relayLoop(int generation,RelayLink l,Identity me){
-        String link=l.toLink();long backoff=5000;boolean announced=false;
-        while(relayActive(generation,link)){
+    /** Long-polls this phone's mailbox on one relay; opens each package on the worker, then deletes it from the relay. */
+    private void relayLoop(int generation,int slot,int run,RelayLink l,Identity me){
+        long backoff=5000;boolean announced=false;
+        while(relayActive(generation,slot,run)){
             try(RelayLink.Session s=l.mailbox(me,RELAY_TIMEOUT)){
-                setRelayStatus(generation,"connected");backoff=5000;
+                setRelayStatus(generation,slot,run,"connected");backoff=5000;
                 if(!announced){relayJob(generation,()->{announceRelay(l);return true;});announced=true;}
-                while(relayActive(generation,link)){
+                while(relayActive(generation,slot,run)){
                     for(RelayLink.Item item:s.await(RELAY_WAIT)){
-                        if(!relayActive(generation,link))return;
-                        byte[] packet;try{packet=RelayLink.unpad(s.get(item.id));}catch(RelayLink.Refused e){continue;}catch(IOException e){if(!relayActive(generation,link))return;throw e;}
+                        if(!relayActive(generation,slot,run))return;
+                        byte[] packet;try{packet=RelayLink.unpad(s.get(item.id));}catch(RelayLink.Refused e){continue;}catch(IOException e){if(!relayActive(generation,slot,run))return;throw e;}
                         MessageRecord fresh=relayJob(generation,()->openFromRelay(packet,l));
                         s.done(item.id);
                         ui.post(()->relayArrived(generation,fresh));
@@ -286,10 +319,10 @@ public final class MainActivity extends FragmentActivity {
                 }
             }catch(CancellationException e){return;}
             catch(Exception e){
-                if(!relayActive(generation,link))return;
+                if(!relayActive(generation,slot,run))return;
                 Throwable c=e instanceof ExecutionException&&e.getCause()!=null?e.getCause():e;
                 if(c instanceof CancellationException)return;
-                setRelayStatus(generation,c instanceof IOException&&c.getMessage()!=null?c.getMessage():"the connection dropped");
+                setRelayStatus(generation,slot,run,c instanceof IOException&&c.getMessage()!=null?c.getMessage():"the connection dropped");
                 try{Thread.sleep(backoff);}catch(InterruptedException ie){return;}backoff=Math.min(backoff*2,60000);
             }
         }
@@ -306,7 +339,7 @@ public final class MainActivity extends FragmentActivity {
             if(v[2] instanceof Bitmap)((Bitmap)v[2]).recycle();if(v[1] instanceof byte[])Arrays.fill((byte[])v[1],(byte)0);
             MessageRecord r=(MessageRecord)v[0];if(!Boolean.TRUE.equals(v[3]))return null;
             Protocol.Group g=group(r.group);
-            if(g!=null&&l.pinText().equals(vault.relayPeers.get(r.sender)))try{sendNote(g,Collections.singletonList(r.sender),RelayControl.got(Collections.singletonList(r.id)),l);}catch(Exception ignored){}
+            if(g!=null&&RelayChoice.on(vault.relayPeers.get(r.sender),l.pinText()))try{sendNote(g,Collections.singletonList(r.sender),RelayControl.got(Collections.singletonList(r.id)),l);}catch(Exception ignored){}
             return r;
         }catch(Exception e){if(sessionLocked||vault==null)throw new CancellationException();return null;}
         finally{Arrays.fill(packet,(byte)0);}
@@ -347,32 +380,54 @@ public final class MainActivity extends FragmentActivity {
     private void handleNote(Protocol.Group g,SealedProtocol.Opened o){
         RelayControl n;try{n=RelayControl.parse(o.body);}catch(SecurityException e){return;}
         if(n.type.equals(RelayControl.RELAY)){
-            vault.relayPeers.put(o.sender,n.pin);
-            RelayLink l=savedRelay();String told=o.sender+"|"+n.pin;
-            if(l!=null&&l.hasCode()&&l.pinText().equals(n.pin)&&!vault.relayTold.contains(told))try{sendNote(g,Collections.singletonList(o.sender),RelayControl.onRelay(n.pin),l);vault.relayTold.add(told);}catch(Exception ignored){}
+            vault.relayPeers.put(o.sender,RelayChoice.add(vault.relayPeers.get(o.sender),n.pin));
+            RelayLink l=relayWithPin(n.pin);String told=o.sender+"|"+n.pin;
+            if(l!=null&&!vault.relayTold.contains(told))try{sendNote(g,Collections.singletonList(o.sender),RelayControl.onRelay(n.pin),l);vault.relayTold.add(told);}catch(Exception ignored){}
         }else for(String id:n.ids)for(int i=0;i<vault.history.size();i++){MessageRecord r=vault.history.get(i);if(r.outgoing&&r.group.equals(g.id)&&r.id.equals(id)&&r.to.contains(o.sender))vault.history.set(i,r.deliveredTo(o.sender));}
     }
-    /** Sends a saved message through the relay: no hand-over, and it counts as sent once the relay accepts it. */
+    /**
+     * Sends a saved message through the relay: no hand-over, and it counts as sent once a relay
+     * accepts it (its ACCEPTED reply; that is the ✓). 2.2.0: the primary first (or the relay
+     * everyone in the chat is on); if it doesn't accept the message, the backup. If neither does,
+     * the owner is offered Signal (or another way); the message stays marked not sent.
+     */
     private void sendByRelay(MessageRecord record,android.text.SpannableStringBuilder typed){
-        RelayLink l=savedRelay();Protocol.Group g=group(record.group);if(g==null)return;
-        work(()->{try{
-                if(l==null||!l.hasCode())throw new IOException("No relay is set. Device → Relay server.");
+        RelayLink[] all=relays();Protocol.Group g=group(record.group);if(g==null)return;
+        List<Integer> order=RelayChoice.order(relayPins(),record.to,vault.relayPeers);
+        work(()->{
+                if(order.isEmpty())return new String[]{"No relay is set. Device → Relay server.",""};
                 checkHistoryPacket(record);byte[] packet;try(InputStream in=new FileInputStream(new File(historyDirectory(),record.packet))){ByteArrayOutputStream b=new ByteArrayOutputStream();copy(in,b,SealedProtocol.MAX_CONTENT+1024*1024);packet=b.toByteArray();}
-                try{relayPut(l,g,record.to,packet);}finally{Arrays.fill(packet,(byte)0);}
-                MessageRecord x=current(record);if(x!=null){vault.history.set(vault.history.indexOf(x),x.with(MessageRecord.ROUTE_RELAY,true));persist();}return "";
-            }catch(IOException e){return e.getMessage()==null?"The relay connection failed":e.getMessage();}},
-            failure->{render();if(failure.isEmpty())return;MessageRecord now=current(record);if(now==null)return;
-                transientDialog=new AlertDialog.Builder(this).setTitle("Not sent by relay").setMessage(failure+"\n\nThe message is kept here, marked not sent. Tap it to try again.")
-                    .setPositiveButton("Send another way",(d,w)->shareHistory(now)).setNegativeButton("Remove it",(d,w)->removeMessage(now,typed)).setNeutralButton("Later",null).show();});
+                StringBuilder failures=new StringBuilder();
+                try{
+                    for(int k=0;k<order.size();k++){
+                        int slot=order.get(k);RelayLink l=all[slot];
+                        try{relayPut(l,g,record.to,packet);}
+                        catch(IOException e){failures.append(failures.length()==0?"":"\n").append(Character.toUpperCase(slotName(slot).charAt(0))).append(slotName(slot).substring(1)).append(": ").append(e.getMessage()==null?"the connection failed":e.getMessage());continue;}
+                        MessageRecord x=current(record);if(x!=null){vault.history.set(vault.history.indexOf(x),x.with(MessageRecord.ROUTE_RELAY,true));persist();}
+                        return new String[]{"",k==0?"":"Sent through your "+slotName(slot)+" at "+l.address()+". The "+slotName(order.get(0))+" didn't answer."};
+                    }
+                }finally{Arrays.fill(packet,(byte)0);}
+                return new String[]{failures.toString(),""};
+            },
+            result->{render();
+                if(result[0].isEmpty()){if(!result[1].isEmpty())Toast.makeText(this,result[1],Toast.LENGTH_LONG).show();return;}
+                MessageRecord now=current(record);if(now==null)return;
+                boolean signal=validRoute(MessageRecord.ROUTE_SIGNAL);
+                String title=order.isEmpty()?"No relay set":order.size()>1?"Both relays are down":"The relay is down";
+                AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle(title).setMessage(result[0]+"\n\nThe message is kept here, marked not sent. "+(signal?"Send it by Signal instead, or tap it later to try the relay again.":"Send it another way, or tap it later to try the relay again."));
+                if(signal)d.setPositiveButton("Send by Signal",(x,w)->resend(now,MessageRecord.ROUTE_SIGNAL)).setNegativeButton("Another way",(x,w)->shareHistory(now));
+                else d.setPositiveButton("Send another way",(x,w)->shareHistory(now)).setNegativeButton("Remove it",(x,w)->removeMessage(now,typed));
+                transientDialog=d.setNeutralButton("Later",null).show();});
     }
     private void relayRetry(MessageRecord r){
-        transientDialog=new AlertDialog.Builder(this).setTitle("Not sent yet").setMessage("This message didn't reach the relay.").setPositiveButton("Try the relay again",(d,w)->sendByRelay(r,null))
-            .setNegativeButton("Send another way",(d,w)->shareHistory(r)).setNeutralButton("Cancel",null).show();
+        boolean signal=validRoute(MessageRecord.ROUTE_SIGNAL);
+        AlertDialog.Builder d=new AlertDialog.Builder(this).setTitle("Not sent yet").setMessage(relays()[1]!=null?"This message didn't reach either of your relays.":"This message didn't reach the relay.").setPositiveButton("Try the relay again",(x,w)->sendByRelay(r,null));
+        if(signal)d.setNegativeButton("Send by Signal",(x,w)->resend(r,MessageRecord.ROUTE_SIGNAL));
+        transientDialog=d.setNeutralButton("Another way",(x,w)->shareHistory(r)).show();
     }
-    /** True when everyone this chat sends to said they collect from this phone's relay. */
+    /** True when everyone this chat sends to said they collect from one of this phone's relays. */
     private boolean allOnRelay(Protocol.Group g,String key){
-        RelayLink l=savedRelay();if(l==null||!l.hasCode())return false;String pin=l.pinText();List<String> to=audience(g,key);if(to.isEmpty())return false;
-        for(String fp:to)if(!pin.equals(vault.relayPeers.get(fp)))return false;return true;
+        List<String> to=audience(g,key);for(String pin:relayPins())if(RelayChoice.allOn(pin,to,vault.relayPeers))return true;return false;
     }
     /** How the latest incoming message in this chat arrived, if Enigma can reply that way. */
     private String replyRoute(Protocol.Group g,String key){
@@ -697,8 +752,8 @@ public final class MainActivity extends FragmentActivity {
         return (names.size()==1?"Direct · only ":"Only ")+String.join(", ",names)+" · "+g.name+relay;
     }
     private void recipientsDialog(Protocol.Group g,String key){
-        boolean all=Inbox.EVERYONE.equals(key);StringBuilder list=new StringBuilder();RelayLink rl=savedRelay();
-        for(String id:audience(g,key)){list.append("\n• ").append(memberName(g,id));if(rl!=null&&rl.pinText().equals(vault.relayPeers.get(id)))list.append(" (on your relay)");}
+        boolean all=Inbox.EVERYONE.equals(key);StringBuilder list=new StringBuilder();
+        for(String id:audience(g,key)){list.append("\n• ").append(memberName(g,id));if(onMyRelay(id))list.append(" (on your relay)");}
         String text=all?"Every message you send here is encrypted for each member of "+g.name+":\n"+list+"\n\nNew members get messages sent after they join. To write to only some people, start a direct chat; the others can't open it."
                        :"Only these people can open messages sent here:\n"+list+"\n\nOther members of "+g.name+" can't open them.";
         AlertDialog.Builder b=new AlertDialog.Builder(this).setTitle(all?"Who gets these":"Who gets these").setMessage(text).setNegativeButton("Close",null);
@@ -877,8 +932,8 @@ public final class MainActivity extends FragmentActivity {
         CheckBox asDefault=new CheckBox(this);asDefault.setText("Make it my default for all chats");
         boolean deviceDefault=!picking&&!chatBox;
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(heading).setView(scroll).setNegativeButton("Cancel",null).create();
-        RelayLink rl=savedRelay();
-        String[][] routes={{MessageRecord.ROUTE_RELAY,"Relay","Through your own relay"+(rl==null?"":" at "+rl.address())+", with delivered ticks. Only people on that relay get it."},{MessageRecord.ROUTE_SIGNAL,"Signal","Opens Signal with the .enigma file; you pick the chat there."},{MessageRecord.ROUTE_EMAIL,"Email","Attaches the .enigma file to a new email."},{MessageRecord.ROUTE_SHARE,"Other app","Android's share sheet: WhatsApp, Files, USB and more."},{MessageRecord.ROUTE_TEXT,"Copy as text","A block of text to paste into any chat. Not for files."}};
+        RelayLink rl=savedRelay(),backup=relays()[1];
+        String[][] routes={{MessageRecord.ROUTE_RELAY,"Relay","Through your own relay"+(rl==null?"":" at "+rl.address())+(backup==null?"":", or your backup at "+backup.address()+" if it doesn't answer")+", with delivered ticks. Only people on your relays get it."},{MessageRecord.ROUTE_SIGNAL,"Signal","Opens Signal with the .enigma file; you pick the chat there."},{MessageRecord.ROUTE_EMAIL,"Email","Attaches the .enigma file to a new email."},{MessageRecord.ROUTE_SHARE,"Other app","Android's share sheet: WhatsApp, Files, USB and more."},{MessageRecord.ROUTE_TEXT,"Copy as text","A block of text to paste into any chat. Not for files."}};
         for(String[] r:routes){
             if(!validRoute(r[0]))continue;if(r[0].equals(MessageRecord.ROUTE_TEXT)&&!allowText)continue;
             Runnable chosen=()->{dialog.dismiss();choice.run(r[0],chatBox&&forChat.isChecked(),asDefault.isChecked());};
@@ -1157,13 +1212,17 @@ public final class MainActivity extends FragmentActivity {
         work(()->openStored(r),this::showOpened);
     }
     /** The same package again, by any route: receivers recognise its message ID, so it never shows twice. */
-    private void shareHistory(MessageRecord r){Protocol.Group g=group(r.group);try{
+    private void shareHistory(MessageRecord r){try{
         checkHistoryPacket(r);
-        routeDialog("Send again by",null,false,false,false,true,(route,chat,asDefault)->work(()->{checkHistoryPacket(r);byte[] packet;try(InputStream in=new FileInputStream(new File(historyDirectory(),r.packet))){ByteArrayOutputStream b=new ByteArrayOutputStream();copy(in,b,SealedProtocol.MAX_CONTENT+1024*1024);packet=b.toByteArray();}
+        routeDialog("Send again by",null,false,false,false,true,(route,chat,asDefault)->resend(r,route));
+    }catch(Exception e){error(e.getMessage());}}
+    /** Sends the stored package again by {@code route} (2.2.0: also straight to Signal when both relays are down). */
+    private void resend(MessageRecord r,String route){Protocol.Group g=group(r.group);
+        work(()->{checkHistoryPacket(r);byte[] packet;try(InputStream in=new FileInputStream(new File(historyDirectory(),r.packet))){ByteArrayOutputStream b=new ByteArrayOutputStream();copy(in,b,SealedProtocol.MAX_CONTENT+1024*1024);packet=b.toByteArray();}
             Object share;if(MessageRecord.ROUTE_RELAY.equals(route))share=Boolean.TRUE;else if(MessageRecord.ROUTE_TEXT.equals(route))share=SealedProtocol.toText(packet);else{File cached=cacheFile();boolean done=false;try{try(OutputStream out=new FileOutputStream(cached)){out.write(packet);}done=true;}finally{if(!done)cached.delete();}share=cached;}
             Arrays.fill(packet,(byte)0);
-            MessageRecord x=current(r),updated=null;if(x!=null){updated=MessageRecord.ROUTE_RELAY.equals(route)?x.with(route,false):x.withRoute(route);vault.history.set(vault.history.indexOf(x),updated);persist();}return new Object[]{share,updated};},value->dispatch(route,value[0],chatName(g,Inbox.key(r,ownId)),(MessageRecord)value[1],null)));
-    }catch(Exception e){error(e.getMessage());}}
+            MessageRecord x=current(r),updated=null;if(x!=null){updated=MessageRecord.ROUTE_RELAY.equals(route)?x.with(route,false):x.withRoute(route);vault.history.set(vault.history.indexOf(x),updated);persist();}return new Object[]{share,updated};},value->dispatch(route,value[0],chatName(g,Inbox.key(r,ownId)),(MessageRecord)value[1],null));
+    }
     private void checkHistoryPacket(MessageRecord r)throws Exception{Protocol.Group g=group(r.group);if(g==null || r.packet.isEmpty() || System.currentTimeMillis()>=g.expires || (r.expiresAt>0 && System.currentTimeMillis()>=r.expiresAt))throw new SecurityException("This message has expired or its group is gone");}
     private void pickFile(String action){fileAction=action;beginHandoff();openFile.launch(new String[]{"*/*"});}
     private File cacheFile()throws IOException {File directory=new File(getCacheDir(),"encrypted");if(!directory.exists() && !directory.mkdirs())throw new IOException("Could not prepare file storage");return File.createTempFile("enigma-",".enigma",directory);}
@@ -1324,7 +1383,7 @@ public final class MainActivity extends FragmentActivity {
     }
     private void lockNow(){
         stopNearby();
-        session++;sessionLocked=true;handoff=false;pendingHandover=null;pendingDraft=null;handingOver=false;undoRecord=null;undoDraft=null;relayPolling=-1;relayLink="";relayStatus="";biometricAttempt++;wipeSecrets();if(biometricPrompt!=null){biometricPrompt.cancelAuthentication();biometricPrompt=null;}if(vault==null){if(transientDialog!=null)transientDialog.dismiss();setEnabled(root,true);lockScreen();return;}Vault previous=vault;restoredGroup=selected==null?null:selected.id;vault=null;selected=null;recipients.clear();stopMotion();
+        session++;sessionLocked=true;handoff=false;pendingHandover=null;pendingDraft=null;handingOver=false;undoRecord=null;undoDraft=null;for(int ri=0;ri<RELAYS;ri++){relayPolling[ri]=-1;relayLink.set(ri,"");relayStatus.set(ri,"");relayRun.incrementAndGet(ri);}biometricAttempt++;wipeSecrets();if(biometricPrompt!=null){biometricPrompt.cancelAuthentication();biometricPrompt=null;}if(vault==null){if(transientDialog!=null)transientDialog.dismiss();setEnabled(root,true);lockScreen();return;}Vault previous=vault;restoredGroup=selected==null?null:selected.id;vault=null;selected=null;recipients.clear();stopMotion();
         if(transientDialog!=null)transientDialog.dismiss();transientDialog=null;if(message!=null)message.setText("");clearResult();sendUri=null;sendName=null;viewRecord=null;viewTitle=null;viewText=null;if(viewImage!=null){viewImage.recycle();viewImage=null;}if("viewer".equals(page))page="chat";closeVerified();encryptedFile=null;draft=new android.text.SpannableStringBuilder();texts.clear();
         worker.execute(previous::close);if(!isDestroyed()){setEnabled(root,true);lockScreen();}
         for(Bitmap b:thumbs.values())b.recycle();thumbs.clear();

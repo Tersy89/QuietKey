@@ -1,6 +1,6 @@
 # Enigma system design
 
-Version: 2.1.0 (versionCode 18), a development prototype release. Updated: 5 December 2026.
+Version: 2.2.0 (versionCode 19), a development prototype release. Updated: 5 December 2026.
 
 This is the living description of the implemented system. Update it with the code whenever its architecture, workflows, security or limitations change. Test evidence belongs in VERIFICATION.txt; threat details belong in SECURITY.md. Planned work is listed separately at the end. Earlier versions (0.3 to 0.6.0) used RSA identities, QKD3/file-v3 packets and QKJ1/QKG2/QKA1 joining; those were removed in 0.7.0 and are described only in the change log.
 
@@ -270,13 +270,14 @@ Every connection is TLS 1.3 to exactly the pinned key (no certificate authoritie
 
 ### In the app
 
+- **Primary and backup relay (2.2.0).** The phone can save a second relay (vault `relay2`) as a backup. It collects from both while unlocked (one thread per relay), and tells its groups about each relay it connects to, through that relay. Sending by relay tries one relay at a time and moves on only if a relay doesn't accept the package (connection failure, refusal or no ACCEPTED reply; the delivery receipt ✓✓ is not waited for): first the relay every recipient is on, preferring the primary, then the other one. If the primary failed and the backup accepted, a toast says so. If neither accepts, a dialog says "Both relays are down" (or "The relay is down" with only one), lists each relay's error, keeps the message marked not sent and offers **Send by Signal** when Signal is installed (otherwise another way) or Later; tapping the message later offers Try the relay again, Send by Signal or Another way. "Make it the primary relay" swaps the two; removing the primary promotes the backup; the same relay can't be both. The relay program is unchanged.
 - **Collecting.** While Enigma is unlocked and a relay with an access code is saved, a background thread keeps a mailbox connection open and long-polls (25 s). Each package is opened on the worker exactly like a received file (same verification, same duplicate check by message ID, same history), then deleted from the relay. Packages this phone can't open (damaged, wrong group, already opened) are deleted from the relay too. Connection failures retry after 5 s, doubling up to 60 s. Locking stops the thread. A new message redraws the chat and shows a toast unless that chat is open.
 - **Sending by relay** (route `relay`). The message is sealed and stored as for every route, then left in each recipient's mailbox through a send connection. It counts as sent (✓) once the relay accepts it; if that fails it stays "not sent" with Try again or Send another way, and nothing is handed to another app.
 - **Notes between phones** (RelayControl). Two kinds, each an ordinary ENG6 package (end-to-end encrypted and hybrid-signed) named `enigma-note`, never shown as a message: `relay` ("I collect from the relay with this pin") and `got` (a delivery receipt for message IDs). When a phone connects it tells every member of every group once per relay (vault `relayTold`); a phone that hears from a member on its own relay answers once. A phone that opens a new message from the relay sends the sender a `got` note if that sender is on the same relay; the sender's bubble then shows ✓✓ (or ✓✓ n/m). Notes use one-time keys like messages and refill them the same way.
-- **Route choice.** A chat's own route; else **Relay** when everyone the chat sends to is on this phone's relay; else the way the latest incoming message in the chat arrived (relay, Signal, email or text) when that route is available; else the Device default; else ask. The Send by button says why: "(all on relay)", "(how they wrote)" or "(default)".
+- **Route choice.** A chat's own route; else **Relay** when everyone the chat sends to is on one of this phone's relays; else the way the latest incoming message in the chat arrived (relay, Signal, email or text) when that route is available; else the Device default; else ask. The Send by button says why: "(all on relay)", "(how they wrote)" or "(default)".
 - **Via tags.** Incoming bubbles say how the message reached this phone: via relay, via Signal, via email, via pasted text or via file. Signal and email are recognised from the app that opened the file (Activity referrer: Signal, Gmail, Outlook, Samsung Email, K-9, Proton Mail, Yahoo Mail, AOSP Email); otherwise it says "via file".
 - **Screens.** Device → Relay server shows the address, the pin, the connection state, who in your groups is on this relay, and what the relay can and can't see. The chat header adds "· on relay" when everyone is, and Who gets these marks each person on your relay.
-- **Stored** in the vault: the join link, members on a relay (fingerprint → pin) and who has been told, plus each sent message's receipts (`delivered`, recipients only).
+- **Stored** in the vault: the join links (primary `relay`, backup `relay2`), the relays each member said they collect from (fingerprint → up to four pins, comma-separated, newest first; a 2.1.0 entry is one pin) and who has been told, plus each sent message's receipts (`delivered`, recipients only).
 
 ### What the relay operator can and cannot learn or do
 
@@ -290,7 +291,7 @@ Every connection is TLS 1.3 to exactly the pinned key (no certificate authoritie
 
 ### Not built yet
 
-Tor or other NAT traversal (a phone reaches the relay on the same network, through a forwarded port or a public host); collecting while Enigma is locked or closed, and push wake-ups; read receipts; several relays at once; removing one person without rotating the code; a disk spool; relay mode on a phone.
+Sending through both relays at once, or failing over after a relay accepted a package but never delivered it (failover is on acceptance only); Tor or other NAT traversal (a phone reaches the relay on the same network, through a forwarded port or a public host); collecting while Enigma is locked or closed, and push wake-ups; read receipts; several relays at once; removing one person without rotating the code; a disk spool; relay mode on a phone.
 
 ## Relay design of 29 November 2026 (history; superseded where it differs)
 
@@ -549,6 +550,8 @@ Kept as a record. The claim, access lists, groups and ERL1 frames below no longe
 Each stage updates this document, SECURITY.md, TESTING.md and VERIFICATION.txt in the same change, and moves its part of this section into the implemented description above.
 
 ## Change log
+
+- 2.2.0 / 5 December 2026: primary and backup relay. The phone saves an optional second relay, collects from both, and sends through the backup when the primary doesn't accept a message; if both are down it says so and offers Signal. Members' relays are remembered as a list of pins (RelayChoice). 90 app JVM tests (new RelayChoiceTest), 16 relay tests; RelayFlowTest gains a failover test on the emulator against the real relay with a dead primary.
 
 - Relay program update / 5 December 2026 (app unchanged at 2.1.0): the join QR and link can be shown at any time (`join`, `qr`, `--show-join`, saved `join-qr.png` / `join-link.txt`), `new-code` and `status` work while running, and the QR draws correctly in Windows consoles. The state folder is owner-only on macOS and Linux, the local network address is found when `--public-host` is not given, and `enigma-relay.jar` and RELEASE_NOTES.md are published at the root of main. 16 relay JVM tests (one runs only on macOS/Linux).
 - 2.1.0 / 5 December 2026: relay stage R2 (decision 17). The relay is open to anyone with its join link (no owner, claim or access list) and speaks ERL2: anonymous send connections, mailboxes opened by an identity signature, padding, memory-only holding. The app sends by relay, collects while unlocked, tells groups which relay it uses, sends and shows delivery receipts (✓ / ✓✓), picks Relay when everyone is on it or replies the way a message came, and tags every incoming message with how it arrived. 87 app and 13 relay JVM tests; end-to-end emulator test against the real relay.

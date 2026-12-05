@@ -4,6 +4,14 @@ Downloads for the current version are at the root of `main`: [Enigma.apk](https:
 
 Enigma is a development prototype. It has not been independently audited.
 
+## 2.2.0 — backup relay (5 December 2026)
+
+- **Device → Relay server → Backup relay:** scan a second relay's QR, ideally on a different computer or network. Enigma collects from both.
+- When you send by relay, Enigma tries your primary relay first. If the primary doesn't take the message, it goes through the backup, and a short note tells you. If both are down, Enigma says **Both relays are down**, keeps the message marked not sent, and offers **Send by Signal** (or another way).
+- **Make it the primary relay** swaps the two. Removing the primary makes the backup the primary.
+- People you write to need to be on the backup relay too (the relay page lists who is on each). The relay program hasn't changed: use the same `enigma-relay.jar` for both.
+- Install over 2.1.0. Everything is kept.
+
 ## 2.1.0 — your own relay server (5 December 2026)
 
 Version 2's main feature: run your own server for Enigma messages. It works alongside Signal and email and doesn't replace them. You own the servers your messages pass through.
@@ -50,5 +58,6 @@ Version 2's main feature: run your own server for Enigma messages. It works alon
 ## Older versions
 
 - **1.1.0** (31 October 2026, the last 1.x): [download Enigma.apk 1.1.0](https://github.com/Tersy89/QuietKey/raw/d123984/Enigma.apk) · [README for 1.1.0](https://github.com/Tersy89/QuietKey/blob/d123984/README.md). Use it only with people who are also on 1.x.
+- **2.1.0** (5 December 2026): [download Enigma.apk 2.1.0](https://github.com/Tersy89/QuietKey/raw/6cd498f/Enigma.apk).
 - **2.0.2** (29 November 2026): [download Enigma.apk 2.0.2](https://github.com/Tersy89/QuietKey/raw/ecf6357/Enigma.apk).
 - Every earlier build is in the [history of Enigma.apk](https://github.com/Tersy89/QuietKey/commits/main/Enigma.apk). Per-version build and test evidence is in [VERIFICATION.txt](VERIFICATION.txt).
