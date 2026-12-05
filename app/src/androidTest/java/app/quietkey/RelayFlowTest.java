@@ -52,7 +52,7 @@ public final class RelayFlowTest {
             // 2. Sam says the same, then writes to the group chat by relay.
             put(sealFromSam(RelayControl.NAME,RelayControl.MIME,RelayControl.onRelay(link.pinText()),false));
             byte[] hello=sealFromSam(Inbox.TEXT_NAME,Inbox.TEXT_MIME,"Hi from Sam, by relay".getBytes(StandardCharsets.UTF_8),true);String helloId=SealedProtocol.idOf(hello);put(hello);
-            waitFor(s,"Sam: Hi from Sam, by relay");
+            waitFor(s,"Sam: Hi from Sam, by relay");shot(s,"r1-chats");
             // Alex's phone already knew Sam was on the relay, so no reply note is expected; it does send a receipt.
             List<SealedProtocol.Opened> receipts=collect(1);RelayControl r=RelayControl.parse(receipts.get(0).body);
             assertEquals(RelayControl.GOT,r.type);assertEquals(Collections.singletonList(helloId),r.ids);
@@ -66,7 +66,9 @@ public final class RelayFlowTest {
             List<SealedProtocol.Opened> reply=collect(1);
             assertEquals("Got it, replying by relay",new String(reply.get(0).body,StandardCharsets.UTF_8));assertEquals(alexFp,reply.get(0).sender);assertTrue(reply.get(0).everyone);
             put(sealFromSam(RelayControl.NAME,RelayControl.MIME,RelayControl.got(Collections.singletonList(reply.get(0).messageId)),false));
-            waitContains(s,"✓✓ delivered");
+            waitContains(s,"✓✓ delivered");shot(s,"r2-chat");
+            clickRow(s,"Send by: Relay (all on relay) ▾");Thread.sleep(1200);shot(s,"r3-send-by");dismiss(s);
+            clickDescription(s,"Back to chats");waitFor(s,"GROUP CHATS");click(s,"Device");waitContains(s,"· connected");clickRow(s,"Relay server: 10.0.2.2:"+link.port+" · connected");waitFor(s,"Connected: collecting your messages");shot(s,"r4-relay");
         }
     }
 
@@ -106,6 +108,22 @@ public final class RelayFlowTest {
         Protocol.Group copy=new Protocol.Group(family.id,family.name,family.seed.clone(),family.expires,family.owner);copy.members.putAll(family.members);copy.memberNames.putAll(family.memberNames);copy.rosterRevision=family.rosterRevision;copy.roster=family.roster;
         v.close();family=copy;
     }
+
+    // ---- screenshots (opt-in: -e enigmaRelayShots true; for showing the owner, not for docs/screenshots) ----
+    private static void shot(ActivityScenario<MainActivity> s,String name)throws Exception{
+        if(!"true".equals(InstrumentationRegistry.getArguments().getString("enigmaRelayShots")))return;
+        Thread.sleep(500);
+        s.onActivity(a->{
+            View root=a.getWindow().getDecorView();android.graphics.Bitmap full=render(root);
+            try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("transientDialog");f.setAccessible(true);android.app.Dialog d=(android.app.Dialog)f.get(a);
+                if(d!=null&&d.isShowing()){android.graphics.Bitmap dialog=render(d.getWindow().getDecorView());android.graphics.Canvas c=new android.graphics.Canvas(full);c.drawColor(0x99000000);c.drawBitmap(dialog,(full.getWidth()-dialog.getWidth())/2f,(full.getHeight()-dialog.getHeight())/2f,null);dialog.recycle();}
+                java.io.File dir=new java.io.File(a.getExternalFilesDir(null),"relayshots");assertTrue(dir.isDirectory()||dir.mkdirs());
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(new java.io.File(dir,name+".png"))){full.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);}full.recycle();
+            }catch(Exception e){throw new AssertionError(e);}
+        });
+    }
+    private static android.graphics.Bitmap render(View v){android.graphics.Bitmap b=android.graphics.Bitmap.createBitmap(v.getWidth(),v.getHeight(),android.graphics.Bitmap.Config.ARGB_8888);v.draw(new android.graphics.Canvas(b));return b;}
+    private static void dismiss(ActivityScenario<MainActivity> s)throws Exception{s.onActivity(a->{try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("transientDialog");f.setAccessible(true);android.app.Dialog d=(android.app.Dialog)f.get(a);if(d!=null)d.dismiss();}catch(Exception e){throw new AssertionError(e);}});Thread.sleep(300);}
 
     // ---- UI helpers ----
     private static TextView find(View view,String text,boolean contains){

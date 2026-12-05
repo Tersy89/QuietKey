@@ -1,3 +1,22 @@
+Relay program update (app unchanged at 2.1.0): show the join QR at any time - 5 December 2026
+
+Owner request: the running relay must be able to display its join code and QR. Built: typing join in
+the relay's console prints the join QR and link again, qr also opens the QR as a picture, new-code
+changes the access code while running and shows the new QR, status shows queued counts, and
+java -jar enigma-relay.jar --show-join prints the saved QR from another window. Each start and code
+change writes join-link.txt and join-qr.png into the state folder. The console QR was unreadable in
+Windows PowerShell (UTF-8 written to a code-page console); output now uses the console's own character
+set. Enigma.apk is unchanged.
+
+Executed on this PC: gradlew :relay:test :relay:relayJar: success, 15 relay JVM tests, 0 failures
+(new RelayMainTest: the saved join-qr.png decodes back to the join link with ZXing; typed join, status,
+new-code and an unknown command; the new code is saved and survives a restart). The owner's relay was
+restarted on the new jar with the same state (same join link); its Windows console showed the QR as
+proper blocks. Not run: scanning the printed or saved QR with a phone; qr opening the picture viewer;
+--show-join against the running relay. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.1.0 (versionCode 18): relay stage R2, messages through an open relay - 5 December 2026
 
 Owner request: the relay should be an encrypted drop point that anyone with access can join, with no
