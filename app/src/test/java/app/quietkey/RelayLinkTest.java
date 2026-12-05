@@ -76,4 +76,12 @@ public final class RelayLinkTest {
     @Test public void unreachableRelayGivesAPlainReason(){
         try{new RelayLink("127.0.0.1",1,PIN,CODE).probe(3000);fail();}catch(IOException e){assertTrue(e.getMessage(),e.getMessage().startsWith("Couldn't reach"));}
     }
+    /** 2.3.0: the QR a phone shows to share its relay scans back to the same relay, key and access code. */
+    @Test public void aSharedRelayQrScansBackToTheSameLink()throws Exception{
+        RelayLink l=new RelayLink("192.168.68.56",8443,Protocol.random(32),Protocol.random(16));
+        for(int side:new int[]{300,640}){
+            RelayLink back=RelayLink.parse(QrImage.decode(QrImage.encode(l.toLink(),side)));
+            assertEquals(l.address(),back.address());assertEquals(l.pinText(),back.pinText());assertArrayEquals(l.code(),back.code());
+        }
+    }
 }

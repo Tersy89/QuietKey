@@ -265,11 +265,31 @@ public final class MainActivity extends FragmentActivity {
         List<String> who=relayMembers(l);
         note(who.isEmpty()?"On this relay: no one else yet. When someone in your groups joins it, their phone tells yours and they appear here.":"On this relay: "+String.join(", ",who)+".");
         body.addView(slot==0?primary("Test connection",()->testRelay(l)):button("Test connection",()->testRelay(l)));
+        if(l.hasCode())body.addView(button(slot==0?"Share this relay (QR)":"Share the backup relay (QR)",()->shareRelay(l,slot)));
         body.addView(button(slot==0?"Change relay":"Change backup relay",()->{if(slot==0)scanRelay(0);else scanRelay(1);}));
         if(slot==1)body.addView(button("Make it the primary relay",()->work(()->{String a=vault.relay;vault.relay=vault.relay2;vault.relay2=a;persist();return true;},ok->{restartRelays();render();})));
         String other=slot==0&&savedRelay(1)!=null?" Your backup relay becomes the primary.":"";
         body.addView(button(slot==0?"Remove relay":"Remove backup relay",()->transientDialog=new AlertDialog.Builder(this).setTitle(slot==0?"Remove this relay?":"Remove the backup relay?").setMessage("Enigma stops collecting from "+l.address()+". Anything still waiting there for you stays until the relay's hold time ends. The relay itself keeps running."+other).setNegativeButton("Keep",null)
             .setPositiveButton("Remove",(d,w)->work(()->{if(slot==0){vault.relay=vault.relay2;vault.relay2="";}else vault.relay2="";persist();return true;},ok->{restartRelays();render();})).show()));
+    }
+    /**
+     * 2.3.0: shows this relay's join QR so another phone can join it from this screen, without going
+     * back to the relay computer. It is the same join link the relay prints (address, key pin and
+     * access code), so anyone who scans it can use the relay.
+     */
+    private void shareRelay(RelayLink l,int slot){
+        try{
+            int side=Math.min(getResources().getDisplayMetrics().widthPixels-dp(96),dp(320));
+            com.google.zxing.common.BitMatrix m=QrImage.encode(l.toLink(),side);int w=m.getWidth(),h=m.getHeight();int[] px=new int[w*h];
+            for(int y=0;y<h;y++)for(int x=0;x<w;x++)px[y*w+x]=m.get(x,y)?0xff000000:0xffffffff;
+            ImageView image=new ImageView(this);image.setImageBitmap(Bitmap.createBitmap(px,w,h,Bitmap.Config.ARGB_8888));image.setAdjustViewBounds(true);image.setContentDescription("Relay join QR");
+            LinearLayout box=column();box.setPadding(dp(20),dp(8),dp(20),dp(4));box.addView(image);
+            box.addView(label(l.address(),16,WHITE));
+            box.addView(label("On the other phone: Enigma → Device → Relay server → "+(slot==0?"Scan the relay's QR code":"Scan a backup relay's QR code")+" (or Change relay), then point it at this code.",13,MUTED));
+            box.addView(label("Anyone who scans this can use the relay. Show it only to people you trust. To shut out a code that was shared too widely, type new-code on the relay computer; everyone then scans the new one.",13,MUTED));
+            ScrollView scroll=new ScrollView(this);scroll.addView(box);
+            transientDialog=new AlertDialog.Builder(this).setTitle(slot==0?"Share this relay":"Share the backup relay").setView(scroll).setPositiveButton("Done",null).show();
+        }catch(Exception e){error(e.getMessage()==null?"The QR could not be shown":e.getMessage());}
     }
     private void saveRelay(int slot,String text,String host){
         RelayLink l;try{l=RelayLink.parseAllowingBlankHost(text,host);}catch(IllegalArgumentException e){error(e.getMessage());return;}
