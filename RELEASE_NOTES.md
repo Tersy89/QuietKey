@@ -4,6 +4,13 @@ Downloads for the current version are at the root of `main`: [Enigma.apk](https:
 
 Enigma is a development prototype. It has not been independently audited.
 
+## 2.3.0 — share a relay from your phone (5 December 2026)
+
+- Already on a relay? **Device → Relay server → Share this relay (QR)** shows its join QR on your screen. The other phone scans it (Device → Relay server → Scan the relay's QR code) and joins the same relay. Nobody needs to go to the relay computer.
+- Works for the backup relay too (**Share the backup relay (QR)**).
+- Anyone who scans the QR can use the relay, so show it only to people you trust. Typing `new-code` on the relay computer shuts out every copy of the old code.
+- Install over 2.2.0. Everything is kept.
+
 ## 2.2.0 — backup relay (5 December 2026)
 
 - **Device → Relay server → Backup relay:** scan a second relay's QR, ideally on a different computer or network. Enigma collects from both.
@@ -58,6 +65,7 @@ Version 2's main feature: run your own server for Enigma messages. It works alon
 ## Older versions
 
 - **1.1.0** (31 October 2026, the last 1.x): [download Enigma.apk 1.1.0](https://github.com/Tersy89/QuietKey/raw/d123984/Enigma.apk) · [README for 1.1.0](https://github.com/Tersy89/QuietKey/blob/d123984/README.md). Use it only with people who are also on 1.x.
+- **2.2.0** (5 December 2026): [download Enigma.apk 2.2.0](https://github.com/Tersy89/QuietKey/raw/ef74f33/Enigma.apk).
 - **2.1.0** (5 December 2026): [download Enigma.apk 2.1.0](https://github.com/Tersy89/QuietKey/raw/6cd498f/Enigma.apk).
 - **2.0.2** (29 November 2026): [download Enigma.apk 2.0.2](https://github.com/Tersy89/QuietKey/raw/ecf6357/Enigma.apk).
 - Every earlier build is in the [history of Enigma.apk](https://github.com/Tersy89/QuietKey/commits/main/Enigma.apk). Per-version build and test evidence is in [VERIFICATION.txt](VERIFICATION.txt).

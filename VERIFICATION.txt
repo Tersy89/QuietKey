@@ -1,3 +1,24 @@
+Enigma 2.3.0 (versionCode 20): share a relay from a phone - 5 December 2026
+
+Owner request: let someone share a relay they are already connected to, as a QR, from the relay setup
+page. Built: "Share this relay (QR)" / "Share the backup relay (QR)" on Device > Relay server for each
+saved relay with an access code; it shows the relay's join link as a QR with the address, how to scan
+it and a warning that anyone who scans it can use the relay. Enigma.apk rebuilt (debug-signed, 2.3.0,
+6,408,134 bytes, SHA-256
+004a4c90bdb9bb2ece2ba58941048ed96cf24761f67fc79f4549e427ef9d15e3).
+
+Executed on this PC: gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug:
+success, 91 app JVM tests, 0 failures (RelayLinkTest: the shared QR decodes back to the same address,
+pin and access code at two sizes). Lint: 0 errors, 35 warnings. Disposable EnigmaShots emulator, app
+data cleared before each run, relay program on the PC (port 18443 as 10.0.2.2, temporary state,
+deleted afterwards): RelayFlowTest messagesTravelThroughTheRelayBothWays OK, now also opening Share this
+relay (QR) and decoding the QR image shown on screen with ZXing: it equals the relay's join link (the
+first run failed in the test itself, which picked the dialog's empty title icon; fixed and re-run OK).
+aMessageFailsOverToTheBackupRelay OK. Default instrumentation run OK (8 tests).
+Not run: a second phone scanning the shared QR with its camera; physical phones. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.2.0 (versionCode 19): primary and backup relay - 5 December 2026
 
 Owner request: keep it simple, just failover. If the primary relay doesn't accept a message, try the

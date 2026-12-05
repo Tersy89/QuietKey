@@ -71,6 +71,14 @@ public final class RelayFlowTest {
             waitContains(s,"✓✓ delivered");shot(s,"r2-chat");
             clickRow(s,"Send by: Relay (all on relay) ▾");Thread.sleep(1200);shot(s,"r3-send-by");dismiss(s);
             clickDescription(s,"Back to chats");waitFor(s,"GROUP CHATS");click(s,"Device");waitContains(s,"· connected");clickRow(s,"Relay server: 10.0.2.2:"+link.port+" · connected");waitFor(s,"Connected: collecting your messages");shot(s,"r4-relay");
+            // 2.3.0: share the relay from this screen; the QR shown is this relay's join link.
+            click(s,"Share this relay (QR)");await(s,"Share this relay",a->dialogShows(a,"Anyone who scans this can use the relay"));shot(s,"r5-share");
+            AtomicReference<String> scanned=new AtomicReference<>();
+            s.onActivity(a->{try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("transientDialog");f.setAccessible(true);android.app.Dialog d=(android.app.Dialog)f.get(a);
+                android.widget.ImageView img=(android.widget.ImageView)byDescription(d.getWindow().getDecorView(),"Relay join QR");assertNotNull(img);android.graphics.Bitmap bm=((android.graphics.drawable.BitmapDrawable)img.getDrawable()).getBitmap();
+                int w=bm.getWidth(),h=bm.getHeight();int[] px=new int[w*h];bm.getPixels(px,0,w,0,0,w,h);
+                scanned.set(new com.google.zxing.qrcode.QRCodeReader().decode(new com.google.zxing.BinaryBitmap(new com.google.zxing.common.HybridBinarizer(new com.google.zxing.RGBLuminanceSource(w,h,px)))).getText());}catch(Exception e){throw new AssertionError(e);}});
+            assertEquals("the shared QR is this relay's join link",link.toLink(),scanned.get());dismiss(s);
         }
     }
 
