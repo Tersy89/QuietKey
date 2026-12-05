@@ -1,3 +1,34 @@
+Relay stage R1: relay program - 29 November 2026
+
+Owner approved the relay design (PR #10) and asked to start. Built the relay program on its own: new
+pure-Java module relay/ (RelayWire, RelayCore, RelayTls, RelayServer, RelayClient, RelayMain) and
+enigma-relay.jar. The Android app is unchanged (1.1.0, versionCode 14); Enigma.apk was not rebuilt.
+
+Executed on this PC (Windows, JDK 17.0.20, Gradle 8.9, AGP 8.7.3):
+- gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug :relay:test
+  :relay:relayJar: success. 87 JVM tests, 0 failures: 73 app tests (up to date, app code unchanged)
+  and 14 new relay tests. Lint: 0 errors, 32 warnings (unchanged).
+- RelayCoreTest (9): claim needs an unused code and the admin signature, one use; authentication is
+  bound to the challenge and the TLS pin (replayed or relayed answers refused, unknown group,
+  non-member); access list must be owner-signed, same group, newer, hold time in range, untampered;
+  token-only phone may only leave notes of up to 64 KiB for the owner, at most 20; each recipient
+  collects once and the package is deleted after the last DONE; retries accepted once, same ID
+  with other bytes refused, mailbox and relay quotas; expiry after the hold time; removing a member
+  refuses them and drops their queue; configuration survives a restart, queue does not, no package
+  bytes on disk.
+- RelayServerTest (5), real TLS 1.3 on 127.0.0.1: owner claims and uploads an access list, a
+  200,000-byte package goes to two recipients and is deleted; newcomer registers through the owner
+  (token-only note, then member after the new access list); a phone refuses a relay whose key does
+  not match the pin; oversized and pre-authentication frames end the connection with an error;
+  setup QR renders.
+- java -jar enigma-relay.jar --port 18443 --bind 127.0.0.1 with a fresh state folder: started,
+  printed the pin, a setup link and a terminal QR; the QR decoded with ZXing to the same link;
+  only relay-state.properties (setup code) and relay-tls.p12 were written. jar 9,128,132 bytes.
+Not run: a Raspberry Pi or Linux host, a phone camera scanning the terminal QR, any app or phone
+test (the app has no relay support until R2). Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Design proposal: optional group relay - 29 November 2026
 
 Owner request: an optional, self-hosted relay so groups can deliver messages without Signal, with

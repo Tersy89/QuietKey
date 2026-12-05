@@ -10,3 +10,7 @@ local.properties
 *.apk
 !/Enigma.apk
 *.aab
+# Relay state holds the relay's private TLS key: never commit it.
+enigma-relay-state/
+relay-tls.p12
+relay-state.properties

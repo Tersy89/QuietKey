@@ -229,7 +229,7 @@ Planned work, not implemented: reserve replenishment; an explicit "Send group up
 
 ## Planned: optional group relay (not implemented)
 
-**Status: design proposal for owner approval, 29 November 2026. None of this is in the 1.1.0 build.** Everything above this section describes the code as it is; this section describes work that has not started. Names and limits here are targets and may change during implementation, and this section will be rewritten as implemented behaviour when it lands. An illustrated version with setup diagrams is [docs/relay.html](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) ([source](docs/relay.html)).
+**Status: design approved by the owner, 29 November 2026. Stage R1 (the relay program on its own) is built and tested; see "Implemented so far". Nothing here is in the 1.1.0 app.** Everything above this section describes the code as it is; this section describes work that has not started. Names and limits here are targets and may change during implementation, and this section will be rewritten as implemented behaviour when it lands. An illustrated version with setup diagrams is [docs/relay.html](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) ([source](docs/relay.html)).
 
 ### Purpose and principles
 
@@ -423,11 +423,57 @@ Each person chooses how their phone checks in, per device:
 - **A stolen phone's relay key** lets the thief collect that member's queued ciphertext, which still needs the vault to read, until the owner removes the member.
 - The claim "messages never use the network" becomes "messages never use the network unless the group has a relay". SECURITY.md lists these trade-offs.
 
+### Implemented so far: stage R1, the relay program (29 November 2026)
+
+Built and tested on its own. **The app does not use it yet** (stage R2), so nothing changes for phones and the 1.1.0 APK is unchanged.
+
+- **Module `relay/`.** Pure Java 17 with no Android dependency, built as a single `enigma-relay.jar` (Gradle task `:relay:relayJar`). Dependencies: Bouncy Castle 1.86 (`bcprov` for Ed25519, `bcpkix` for the self-signed certificate) and ZXing core 3.5.3 (the terminal QR).
+  - `RelayWire`: frames, identifiers, Ed25519 relay keys, the signed access list and the setup link.
+  - `RelayCore`: admission and queue decisions, with no sockets.
+  - `RelayTls`: the relay's key and pinning.
+  - `RelayServer`: TLS listener.
+  - `RelayClient`: the phone side, used by the tests now and by the app in R2.
+  - `RelayMain`: command line.
+- **Running it.** `java -jar enigma-relay.jar [--port 8443] [--state DIR] [--bind ADDRESS] [--public-host NAME] [--new-setup] [--max-memory-mb 1024]`.
+  - On first start it creates a P-256 key and a self-signed certificate (`relay-tls.p12`) and one setup code.
+  - It prints the listening address, the key pin, and for each unused code the setup link and a terminal QR code.
+  - The link format is `enigma-relay:1?host=&port=&pin=&code=`. The host is blank unless `--public-host` is given.
+- **Saved configuration (`relay-state.properties`).** Unused setup codes, each claimed group's relay admin public key, and its latest signed access list. No package bytes are ever written. The TLS private key in the state folder is protected only by file permissions; the folder is listed in `.gitignore`.
+- **Identifiers the relay sees.**
+  - The group is a 16-byte hash: SHA-256("Enigma/relay/group/v1" || group ID), truncated. The relay never sees Enigma's group ID itself.
+  - A mailbox is a 16-byte hash of the member's Ed25519 relay public key.
+  - The owner's mailbox is the hash of the relay admin key, which serves as the owner's relay key.
+- **ERL1 as built.** Each frame is a type byte, a 4-byte big-endian length and a body. Every field is bounded and the body must be fully consumed.
+
+| Frame | Direction | Body |
+|---|---|---|
+| CHALLENGE 0x01 | relay → phone | "ERL1" + 32-byte random challenge |
+| AUTH 0x02 | phone → relay | group, relay public key, token flag (+ 32-byte group relay token), Ed25519 signature over label, challenge, TLS pin, group and key |
+| CLAIM 0x03 | owner → relay | group, admin public key, 16-byte setup code, Ed25519 signature over label, challenge, TLS pin, group, key and code |
+| WELCOME 0x04 | relay → phone | role (0 token-only, 1 member, 2 owner) + own mailbox |
+| PUT 0x10 / ACCEPTED 0x11 | phone ↔ relay | 16-byte message ID, 1 to 256 recipient mailboxes, package |
+| LIST 0x20 / ITEMS 0x21 | phone ↔ relay | IDs and sizes waiting for this mailbox |
+| GET 0x22 / ITEM 0x23 | phone ↔ relay | one package |
+| DONE 0x24 / OK 0x25 | phone ↔ relay | collected: deleted for this mailbox |
+| ACCESS 0x30 / OK 0x25 | owner ↔ relay | signed access list |
+| ERROR 0x7F | relay → phone | error code + short text |
+
+- **Rules as built.**
+  - **Connections.** Only TLS 1.3. At most 128 connections. A phone has 15 seconds to authenticate, and an idle connection closes after 5 minutes. A frame before authentication is at most 4,096 bytes, and an oversized frame ends the connection.
+  - **Claiming.** A claim needs an unused setup code and a valid admin signature. Each code works once, at most 8 codes can be unused at a time, and a group cannot be claimed twice.
+  - **Access lists.** One must be signed by the group's admin key, name the same group and carry a higher revision. It sets the hold time (1 hour to 30 days, default 7 days) and the SHA-256 of the group relay token. It lists at most 1,000 members.
+  - **Roles and re-checks.** A token-only phone may leave at most 20 notes of up to 64 KiB, addressed to the owner's mailbox only. Roles are re-checked on every request. A phone dropped from the access list is refused and disconnected, and packages still waiting for its mailbox are discarded.
+  - **Queue.** Packages can be up to 64 MiB, with 256 MiB queued per mailbox and 1 GiB per relay by default (`--max-memory-mb`). Every recipient mailbox must be registered.
+  - **Retries.** Re-sending the same ID and bytes is accepted once; the same ID with different bytes is refused.
+  - **Deletion and expiry.** A package is deleted when every addressed mailbox has sent DONE, or when the hold time ends. Expiry is checked on each request and swept once a minute. The queue lives in memory only, so a restart empties it.
+  - **Privacy.** The relay writes no per-connection log.
+- **Not yet built:** Tor (R4), push wake-ups (R4b), the disk spool, Docker and relay mode on a phone (R5), and every app-side part (R2 and R3).
+
 ### Delivery stages
 
 | Stage | Scope | Evidence before moving on |
 |---|---|---|
-| R1 | Relay core and `enigma-relay.jar`: ERL1, admission, queues, hold time, memory mode | JVM tests with simulated clients: auth, wrong pin, unregistered limits, DONE deletes, expiry, quotas, access-list signature |
+| R1 (done) | Relay core and `enigma-relay.jar`: ERL1, admission, queues, hold time, memory mode | 14 JVM tests with simulated phones (RelayCoreTest, RelayServerTest): auth, wrong pin, unregistered limits, DONE deletes, expiry, quotas, access-list signature |
 | R2 | App: relay list in the signed roster, owner setup by QR, registration, outbox, **Check now** | Relay on the PC with two disposable emulators (reached at 10.0.2.2); a message delivered both ways; Signal sharing still works |
 | R3 | Background check-ins, locked-phone inbox, receipts and status ticks | Emulator: locked collection, Delivered after unlock, Read on and off |
 | R4 | Tor route: onion service in the relay, Tor client in the app | Emulator behind the PC's NAT reaches a home relay via Tor only; connect time and battery measured on the owner's phone; no Tor code runs for a direct-only relay |
@@ -439,6 +485,7 @@ Each stage updates this document, SECURITY.md, TESTING.md and VERIFICATION.txt i
 
 ## Change log
 
+- Relay stage R1 / 29 November 2026: new `relay/` module and `enigma-relay.jar` (ERL1 over pinned TLS 1.3, claim by setup code, owner-signed access lists, token-only registration notes, in-memory queues with hold-time expiry and quotas, terminal setup QR). The relay sees a hash of the group ID, not the ID. 14 JVM tests. The app is unchanged (1.1.0) and does not use the relay yet.
 - Proposal / 29 November 2026: optional self-hosted group relay designed for owner approval (transport only over pinned TLS, reached through a Tor onion service by default or directly with a forwarded port; forward-and-forget queues; owner-signed relay list and access list; outbox with multiple relays; signed receipts; per-person check-ins with UnifiedPush). Not implemented; the build remains 1.1.0.
 - 1.1.0 / 27 November 2026 (documentation): forward-secrecy scope written out (captured copies are protected; the readable vault history, unopened messages and backup-key messages are not); README claim corrected; refill limits stated; identity exchange, replay log and joining-file opening brought in line with 1.1.0 code. No code change.
 - 1.1.0 / 31 October 2026: remote joining by file (Signal or any app). Request and invitation carry an EJP1 HMAC tag keyed by PBKDF2 of a passphrase agreed by voice; remote requests last seven days (nearby stays five minutes); files are shared through the share sheet and open from other apps; the confirmation file is gone (first message confirms). New JoinPhrase class and Vault.joiningKey; QKJ4/QKG4 formats unchanged apart from the accepted lifetime.

@@ -1,0 +1,23 @@
+// Enigma relay: a self-hosted, optional transport for ENG5 packages (stage R1).
+// Pure Java 17 with no Android dependency, so the same code can later run inside the app.
+plugins { id 'java-library'; id 'application' }
+java { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+application { mainClass = 'app.quietkey.relay.RelayMain' }
+dependencies {
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.86'
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
+    implementation 'com.google.zxing:core:3.5.3'
+    testImplementation 'junit:junit:4.13.2'
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8'; options.compilerArgs << '-Xlint:all' << '-Xlint:-serial' }
+// One self-contained file: java -jar enigma-relay.jar
+tasks.register('relayJar', Jar) {
+    archiveFileName = 'enigma-relay.jar'
+    manifest { attributes 'Main-Class': 'app.quietkey.relay.RelayMain' }
+    from sourceSets.main.output
+    dependsOn configurations.runtimeClasspath
+    from({ configurations.runtimeClasspath.collect { zipTree(it) } }) {
+        exclude 'META-INF/*.SF', 'META-INF/*.RSA', 'META-INF/*.DSA', 'META-INF/*.EC', 'module-info.class', 'META-INF/versions/*/module-info.class'
+    }
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}

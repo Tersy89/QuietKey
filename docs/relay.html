@@ -96,7 +96,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
     <svg viewBox="0 0 26 30" aria-hidden="true"><path d="M13 1 2 5.5v8.2C2 21 6.8 26.6 13 29c6.2-2.4 11-8 11-15.3V5.5Z" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--mint)"/><rect x="8.5" y="13" width="9" height="8" rx="1.5" style="fill:var(--mint)"/><path d="M10.3 13v-2.3a2.7 2.7 0 0 1 5.4 0V13" fill="none" stroke-width="1.8" style="stroke:var(--mint)"/></svg>
     ENIGMA
   </div>
-  <p class="eyebrow">Design proposal · planned, not in version 1.1.0</p>
+  <p class="eyebrow">Approved design · relay program built, app support planned</p>
   <h1>The Enigma relay</h1>
   <p class="muted">An optional server that a group runs for itself, so messages arrive without sharing each file through Signal. It runs on a Raspberry Pi, a computer, a cheap cloud server or a spare phone. It only carries Enigma's existing encrypted messages from one phone to another. It cannot read them, does not keep them and plays no part in joining.</p>
   <div class="status">
@@ -104,7 +104,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
     <span class="chip on">Transport only</span>
     <span class="chip on">Works on normal home internet</span>
     <span class="chip on">Several relays for redundancy</span>
-    <span class="chip">Not built yet</span>
+    <span class="chip">Stage R1 of 6 built</span>
   </div>
   <nav class="toc" aria-label="Sections">
     <a href="#picture">Big picture</a><a href="#reach">Reaching a relay</a><a href="#tor">Option 1: Tor</a><a href="#direct">Option 2: Direct</a><a href="#setup">Setting up</a><a href="#journey">A message's journey</a><a href="#redundancy">Several relays</a><a href="#checkin">Check-ins</a><a href="#receipts">Receipts</a><a href="#sees">What the relay sees</a><a href="#stages">Build stages</a>
@@ -428,7 +428,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
   <div class="tablewrap"><table>
     <thead><tr><th>Stage</th><th>Scope</th><th>Checked by</th></tr></thead>
     <tbody>
-      <tr><td class="num">R1</td><td>Relay program: link protocol, registration, queues, hold time, memory-only mode</td><td>Automated tests with simulated phones on this PC</td></tr>
+      <tr><td class="num">R1 <span class="verdict safe">done</span></td><td>Relay program: link protocol, registration, queues, hold time, memory-only mode</td><td>14 automated tests with simulated phones on this PC</td></tr>
       <tr><td class="num">R2</td><td>App: relay list in the signed roster, setup by QR, registration, outbox, Check now</td><td>Relay on the PC with two disposable emulators; Signal sharing still works</td></tr>
       <tr><td class="num">R3</td><td>Background check-ins, locked-phone collection, receipts and ticks</td><td>Emulators: Delivered after unlock, Read on and off</td></tr>
       <tr><td class="num">R4</td><td>Tor route: onion service in the relay, Tor client in the app</td><td>Relay reached through Tor only; connect time and battery on a real phone</td></tr>
@@ -440,7 +440,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
 </section>
 
 <footer>
-  <p>This page describes <strong>planned work</strong>. Nothing here is in Enigma 1.1.0, which never uses the network for messages. The full design is in <a href="https://github.com/Tersy89/QuietKey/blob/main/SYSTEM_DESIGN.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SYSTEM_DESIGN.md</a>, and the security trade-offs are in <a href="https://github.com/Tersy89/QuietKey/blob/main/SECURITY.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SECURITY.md</a>.</p>
+  <p>This page describes an approved design. Only stage R1, the relay program, is built. Nothing here is in the Enigma 1.1.0 app, which never uses the network for messages. The full design is in <a href="https://github.com/Tersy89/QuietKey/blob/main/SYSTEM_DESIGN.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SYSTEM_DESIGN.md</a>, and the security trade-offs are in <a href="https://github.com/Tersy89/QuietKey/blob/main/SECURITY.md#planned-optional-group-relay-not-implemented" style="color:var(--mint)">SECURITY.md</a>.</p>
   <p>Development prototype. Not independently audited.</p>
 </footer>
 
