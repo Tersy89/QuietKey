@@ -27,7 +27,7 @@ If script policy blocks the helper, use powershell -NoProfile -ExecutionPolicy B
 .\tools\dev.ps1 device-tests -Serial YOUR_PHONE_SERIAL
 ```
 
-Alternatively sign into GitHub and download root [Enigma.apk from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk), then open/install it. It is Enigma (test), app.quietkey.debug, and uses the previous debug signer. Update both pairing devices to 0.4.4. Manual installation does not run instrumentation tests.
+Alternatively sign into GitHub and download root [Enigma.apk from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk), then open/install it. It is Enigma, app.quietkey.debug, and uses the previous debug signer. Update both pairing devices to 0.4.4. Manual installation does not run instrumentation tests.
 
 Use disposable development data. To retain an installation, install over it and keep the signing key; uninstall/clear-data loses its keys. Do not uninstall to bypass a signing mismatch. Old data/format compatibility is not a supported release commitment.
 
@@ -219,7 +219,7 @@ adb pull /sdcard/Android/data/app.quietkey.debug/files/screenshots/. docs/screen
 
 ## Destructive reset — disposable installation only
 
-Device → Reset app & delete local data: require current passphrase, then exact RESET. Empty/wrong confirmation or Cancel preserves data. Valid reset closes the app and deletes its local keys/groups/history/setup/cache, revokes permissions and creates a different fingerprint on next setup. External original/exported/shared files remain. Forgotten-password reset is Android Settings → Apps → Enigma (test) → Storage → Clear data.
+Device → Reset app & delete local data: require current passphrase, then exact RESET. Empty/wrong confirmation or Cancel preserves data. Valid reset closes the app and deletes its local keys/groups/history/setup/cache, revokes permissions and creates a different fingerprint on next setup. External original/exported/shared files remain. Forgotten-password reset is Android Settings → Apps → Enigma → Storage → Clear data.
 
 The emulator-only full-reset harness takes enigmaUiTest=true plus enigmaResetTest=true. Reset intentionally kills instrumentation; a subsequent Keystore test with recorded beforeIdentity checks a new identity. It is never part of the normal phone helper.
 

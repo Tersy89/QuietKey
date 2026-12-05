@@ -1,3 +1,19 @@
+Enigma 2.3.1 (versionCode 21): app name "Enigma" - 5 December 2026
+
+Owner request: remove "(test)" from the app name. The debug build's app_name is now "Enigma"; the
+package ID stays app.quietkey.debug and the debug signer is unchanged, so it installs over earlier
+builds and keeps data. README, TESTING and the user guide no longer say "Enigma (test)". Enigma.apk
+rebuilt (debug-signed, 2.3.1, 6,408,122 bytes, SHA-256
+2d52b01f7091e2ef980d0ef64e16c278c5b4fed13ce84cdc067abc7e25a304f0).
+
+Executed on this PC: gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug:
+success, 91 app JVM tests, 0 failures; lint 0 errors. aapt dump badging on the APK: application-label
+'Enigma', package app.quietkey.debug, versionCode 21, versionName 2.3.1-debug.
+Not run: emulator or phone tests (no code changed); installing over 2.3.0 on a phone. Not an
+independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.3.0 (versionCode 20): share a relay from a phone - 5 December 2026
 
 Owner request: let someone share a relay they are already connected to, as a QR, from the relay setup

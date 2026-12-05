@@ -1,6 +1,6 @@
 # Enigma system design
 
-Version: 2.3.0 (versionCode 20), a development prototype release. Updated: 5 December 2026.
+Version: 2.3.1 (versionCode 21), a development prototype release. Updated: 5 December 2026.
 
 This is the living description of the implemented system. Update it with the code whenever its architecture, workflows, security or limitations change. Test evidence belongs in VERIFICATION.txt; threat details belong in SECURITY.md. Planned work is listed separately at the end. Earlier versions (0.3 to 0.6.0) used RSA identities, QKD3/file-v3 packets and QKJ1/QKG2/QKA1 joining; those were removed in 0.7.0 and are described only in the change log.
 
@@ -551,6 +551,8 @@ Kept as a record. The claim, access lists, groups and ERL1 frames below no longe
 Each stage updates this document, SECURITY.md, TESTING.md and VERIFICATION.txt in the same change, and moves its part of this section into the implemented description above.
 
 ## Change log
+
+- 2.3.1 / 5 December 2026: the app is named "Enigma" on the phone (was "Enigma (test)"). Package ID unchanged (app.quietkey.debug), so it installs over earlier builds and keeps data.
 
 - 2.3.0 / 5 December 2026: share a relay from a phone. Device → Relay server shows the join QR of a saved relay (primary or backup), so another phone can join without going to the relay computer. 91 app JVM tests (a shared QR scans back to the same link); RelayFlowTest opens the share dialog and decodes the QR shown on screen.
 

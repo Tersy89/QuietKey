@@ -4,7 +4,7 @@ Enigma is an Android app that gives you and the people you trust **your own encr
 
 You write the message in Enigma, and it becomes a small encrypted `.enigma` file (or a block of encrypted text) that only the people you chose can open. Send it however you like. On their phone they tap the file, choose Enigma, and read it there.
 
-**Version 2.3.0: your own relay server, with a backup and sharing from your phone.** [Download](#download) · [Release notes](RELEASE_NOTES.md) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) · [How the security works](#how-the-security-works)
+**Version 2.3.1: your own relay server, with a backup and sharing from your phone.** [Download](#download) · [Release notes](RELEASE_NOTES.md) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) · [How the security works](#how-the-security-works)
 
 - **Your keys, made on your phone.** Each phone makes its own keys, mixing the system's secure randomness with live camera and motion-sensor input. No account, no server, no phone number.
 - **Two families of cryptography at once.** Every key agreement is X25519 **plus** ML-KEM-768 (post-quantum), and every signature is Ed25519 **plus** ML-DSA-65. An attacker would have to break both families.
@@ -31,13 +31,13 @@ You write the message in Enigma, and it becomes a small encrypted `.enigma` file
 
 ## Download
 
-**[Download Enigma.apk (2.3.0) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
+**[Download Enigma.apk (2.3.1) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
 
 **Your own relay server (optional):** [download enigma-relay.jar](https://github.com/Tersy89/QuietKey/blob/main/enigma-relay.jar) (**Download raw**) and follow [Run your own relay](#run-your-own-relay) below.
 
 **Older versions:** [Enigma 1.1.0](https://github.com/Tersy89/QuietKey/raw/d123984/Enigma.apk) and others are listed in the [release notes](RELEASE_NOTES.md#older-versions).
 
-**What this file is.** It is the project's debug-signed build, so Android shows it as **Enigma (test)** and may warn that the source is unknown. It is not a Play Store release and is not signed with a separate release key. There is no account. A server is optional: your own relay, if you run one. A newer `Enigma.apk` installs over an older one and keeps your data.
+**What this file is.** It is the project's debug-signed build, so Android may warn that the source is unknown. It is not a Play Store release and is not signed with a separate release key. There is no account. A server is optional: your own relay, if you run one. A newer `Enigma.apk` installs over an older one and keeps your data.
 
 **Upgrading from 1.x to 2.0.** Groups, keys and history are kept, but the message format changed (ENG6): 2.0 can't open messages made by 1.x and 1.x can't open messages made by 2.0, so everyone in a group should update together. Messages sent with 1.x stay in your history (as direct chats).
 

@@ -1,4 +1,4 @@
-# Enigma 2.3.0 security model
+# Enigma 2.3.1 security model
 
 Development prototype, not independently audited. Nothing here is a security audit. See SYSTEM_DESIGN.md for the implemented architecture and formats and VERIFICATION.txt for the tests actually executed. SECURITY_REVIEW.md records the historical 0.3 findings.
 
