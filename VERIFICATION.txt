@@ -1,3 +1,36 @@
+Enigma 2.2.0 (versionCode 19): primary and backup relay - 5 December 2026
+
+Owner request: keep it simple, just failover. If the primary relay doesn't accept a message, try the
+secondary; if that fails too, tell the owner both relays are down so they can use Signal. Built: an
+optional backup relay (vault relay2) on Device > Relay server; the phone collects from both and
+announces each; sending tries the relay everyone is on (preferring the primary), then the other, moving
+on only when a relay doesn't accept the package (the relay's ACCEPTED reply is the acknowledgement;
+delivery receipts are not waited for); a toast says when the backup was used; with both down a dialog
+"Both relays are down" lists each relay's error and offers Send by Signal (or another way) and Later.
+Members' relays are remembered as up to four pins (RelayChoice; a 2.1.0 single pin reads unchanged).
+Make it the primary relay swaps them; removing the primary promotes the backup. The relay program is
+unchanged. Enigma.apk rebuilt (debug-signed, 2.2.0, 6,407,314 bytes, SHA-256
+0878732b637638d455fdb35d1b2429f085890dfe259777999bbf65918b3204b0). docs/screenshots unchanged (the screens they show did not change).
+
+Executed on this PC (Windows, JDK 17.0.20, Gradle 8.9, AGP 8.7.3):
+- gradlew testDebugUnitTest assembleDebug assembleDebugAndroidTest lintDebug :relay:test: success.
+  90 app JVM tests, 0 failures (new RelayChoiceTest: several relays per member, newest first, capped,
+  2.1.0 entries; try order primary first, the relay everyone is on first, none set). 16 relay JVM
+  tests, 0 failures, 1 skipped on Windows. Lint: 0 errors, 35 warnings.
+- Disposable EnigmaShots emulator (Android 15), app data cleared before each run, the relay program
+  running on the PC (port 18443, reached as 10.0.2.2, temporary state). RelayFlowTest
+  aMessageFailsOverToTheBackupRelay OK: primary set to 10.0.2.2:9 (nothing listening, its own key),
+  backup the real relay; the backup connected and the phone announced itself there; Sam's notes for
+  both relays were remembered; the chat chose Relay (all on relay); the reply went through the backup
+  ("checkmark relay") and Sam collected and opened it; with the backup changed to a dead address too,
+  the dialog "Both relays are down" appeared with another way offered (Signal is not installed on the
+  emulator), and the bubble stayed "relay - not sent, tap to retry". messagesTravelThroughTheRelayBothWays
+  (the 2.1.0 flow, one relay) OK on the same build. Default instrumentation run OK (8 tests).
+Not run: physical phones; two real relays with one stopped; the Send by Signal button (needs Signal);
+Make it the primary relay and Remove on real phones. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Relay for Mac and release 2.1.0 to main - 5 December 2026
 
 Owner request: merge to main with release notes (including a link to the old version); the relay is

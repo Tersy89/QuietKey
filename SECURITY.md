@@ -1,4 +1,4 @@
-# Enigma 2.1.0 security model
+# Enigma 2.2.0 security model
 
 Development prototype, not independently audited. Nothing here is a security audit. See SYSTEM_DESIGN.md for the implemented architecture and formats and VERIFICATION.txt for the tests actually executed. SECURITY_REVIEW.md records the historical 0.3 findings.
 
@@ -206,7 +206,8 @@ A relay is a server the owner runs that carries Enigma packages between phones, 
 - **What the relay sees.** IP addresses, timing, padded sizes (power-of-two buckets), which mailboxes receive packages, and a collecting phone's Ed25519 identity public key. It can link a send to a collection from the same IP address. It can't see content, the group, or whether a package is a message or a relay note.
 - **What it can do.** Drop, delay or replay packages: replays are refused by the opened-message log and a dropped message never shows ✓✓. Anyone with the link can fill a mailbox up to its quota or send junk, which fails verification and is deleted. Rotating the code (`--new-code`) shuts out old links.
 - **Receipts and notes** ("I'm on this relay", "delivered") are themselves end-to-end encrypted, signed packages between members. ✓✓ means the recipient's phone opened the message; it is not a read receipt.
-- **Holding.** Memory only, deleted when collected or after the hold time (default 7 days). No logs. The relay's TLS private key is protected only by its folder's file permissions.
+- **Holding.** Memory only, deleted when collected or after the hold time (default 7 days). No logs. The relay's TLS private key is protected only by its folder's file permissions (made owner-only on macOS and Linux).
+- **Backup relay (2.2.0).** A phone may save a second relay. Each relay is pinned and admitted exactly like the first; a message that the primary doesn't accept is sent as the same sealed package through the backup, so the content and its protection don't change. Both relays see the IP address of a phone that collects from them. If neither accepts, nothing is sent until the owner chooses another way.
 - **Compared with Signal.** Comparable: end-to-end encryption on the phone, a sealed-sender-style anonymous send, padding, a server that sees IP addresses and timing. Enigma adds hybrid post-quantum message keys and has no accounts or phone numbers; Signal adds the Double Ratchet's recovery after a compromise. The relay's TLS key exchange may be classical, which matters only for the outer layer. Not independently audited.
 
 ## Relay design of 29 November 2026 (history)
