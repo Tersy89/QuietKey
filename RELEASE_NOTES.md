@@ -4,6 +4,12 @@ Downloads for the current version are at the root of `main`: [Enigma.apk](https:
 
 Enigma is a development prototype. It has not been independently audited.
 
+## 2.4.0 — take a photo, simpler New chat (5 December 2026)
+
+- **📷 in the chat:** take a photo with your camera and it's attached straight away. Enigma asks for the camera the first time. The plain picture is deleted once the message is encrypted (or if you remove it).
+- **New chat is one simple list:** tap a group to message everyone in it, or tick one or more people and tap **Chat with …** at the bottom. People who aren't in a group with those you ticked are greyed out (a chat stays inside one group).
+- Install over 2.3.x. Everything is kept.
+
 ## 2.3.1 (5 December 2026)
 
 - The app is now called **Enigma** on your phone, instead of "Enigma (test)". Install over 2.3.0; everything is kept.
@@ -69,6 +75,7 @@ Version 2's main feature: run your own server for Enigma messages. It works alon
 ## Older versions
 
 - **1.1.0** (31 October 2026, the last 1.x): [download Enigma.apk 1.1.0](https://github.com/Tersy89/QuietKey/raw/d123984/Enigma.apk) · [README for 1.1.0](https://github.com/Tersy89/QuietKey/blob/d123984/README.md). Use it only with people who are also on 1.x.
+- **2.3.1** (5 December 2026): [download Enigma.apk 2.3.1](https://github.com/Tersy89/QuietKey/raw/18e699e/Enigma.apk).
 - **2.3.0** (5 December 2026): [download Enigma.apk 2.3.0](https://github.com/Tersy89/QuietKey/raw/c379e5b/Enigma.apk).
 - **2.2.0** (5 December 2026): [download Enigma.apk 2.2.0](https://github.com/Tersy89/QuietKey/raw/ef74f33/Enigma.apk).
 - **2.1.0** (5 December 2026): [download Enigma.apk 2.1.0](https://github.com/Tersy89/QuietKey/raw/6cd498f/Enigma.apk).

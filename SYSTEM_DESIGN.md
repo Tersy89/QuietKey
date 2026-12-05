@@ -1,6 +1,6 @@
 # Enigma system design
 
-Version: 2.3.1 (versionCode 21), a development prototype release. Updated: 5 December 2026.
+Version: 2.4.0 (versionCode 22), a development prototype release. Updated: 5 December 2026.
 
 This is the living description of the implemented system. Update it with the code whenever its architecture, workflows, security or limitations change. Test evidence belongs in VERIFICATION.txt; threat details belong in SECURITY.md. Planned work is listed separately at the end. Earlier versions (0.3 to 0.6.0) used RSA identities, QKD3/file-v3 packets and QKJ1/QKG2/QKA1 joining; those were removed in 0.7.0 and are described only in the change log.
 
@@ -186,6 +186,10 @@ Because the signature covers the full recipient list and sits inside the encrypt
 - **Device:** setup status and name, version, guide, **Default way to send**, **Relay server**, fingerprint, rename, reset. **Security & unlock** has Lock now, passphrase change, **Change PIN or panic PIN**, biometric setting.
 - **Relay server (2.0.1).** One relay for this phone, for every group (owner request). Added by scanning the relay's setup QR or pasting its `enigma-relay:1?` link (RelayLink: strict parsing; a blank host asks for the address). **Test connection** opens TLS 1.3 to that address, accepts only the certificate whose SHA-256 public-key pin is in the link (no certificate authorities), and (2.1.0) presents the access code on a send connection. Since 2.1.0 messages travel through it; see "Relay transport".
 - **Groups:** create and join, a compact list, group details with Invite, members (each with **Message**), **Open group chat**, rename, remove.
+
+**New chat (2.4.0).** One list: the groups (tap one to open its group chat), then everyone in your groups once each with the groups they are in. Ticking people shows a "Chat with …" button at the bottom; a small or direct chat lives inside one group, so people who share no group with those already ticked are greyed out, and the chat opens in the group they all share (the current group if it is one of them).
+
+**Taking a photo (2.4.0).** 📷 in the composer asks for the camera permission if needed, then opens the phone's camera app (ACTION_IMAGE_CAPTURE) with an output file in Enigma's private cache (`cache/camera`, offered to that app through the FileProvider for this capture only). The picture is attached like any file, sealed when sent, and the plain file is deleted once the message is sealed, when it is removed from the draft, when the chat changes, on lock and at every unlock. The camera app writes the file directly; whether it also keeps its own copy depends on that app (standard camera apps do not when given an output file).
 
 ## Storage
 
@@ -551,6 +555,8 @@ Kept as a record. The claim, access lists, groups and ERL1 frames below no longe
 Each stage updates this document, SECURITY.md, TESTING.md and VERIFICATION.txt in the same change, and moves its part of this section into the implemented description above.
 
 ## Change log
+
+- 2.4.0 / 5 December 2026: take a photo in the chat (📷 beside +) and a simpler New chat screen (one list: tap a group, or tick people). 91 app JVM tests; ScreenshotTest covers both; the camera was also driven by hand on the emulator.
 
 - 2.3.1 / 5 December 2026: the app is named "Enigma" on the phone (was "Enigma (test)"). Package ID unchanged (app.quietkey.debug), so it installs over earlier builds and keeps data.
 

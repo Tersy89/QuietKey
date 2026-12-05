@@ -37,6 +37,13 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## 2.4.0 - take a photo, simpler New chat
+
+1. In a chat, tap 📷. Allow the camera the first time. The camera app opens; take a picture and confirm. Back in Enigma the draft shows "📎 Photo <date time>.jpg"; send it and the other phone sees the photo.
+2. Take a photo, then Remove it from the draft; take another and switch to a different chat: nothing is sent.
+3. Deny the camera permission: Enigma says it needs the camera and + still works.
+4. Chats → New chat: groups at the top (tap one: its group chat opens); people below with the groups they're in. Tick one person: the button reads "Chat with <name>"; tick a second: "Chat with <name>, <name>". Someone who shares no group with your ticks is greyed out and says so when tapped.
+
 ## 2.3.0 - share a relay from a phone
 
 1. On a phone that shows Connected: Device → Relay server → Share this relay (QR). The QR, the relay's address and the warning appear.
@@ -202,6 +209,8 @@ MessageRecordTest (instrumentation, runs by default and touches no vault or keys
 RelayLinkTest (JVM) checks the relay setting: the setup link the relay prints is parsed strictly (damaged prefix, port, pin, code, host or duplicate fields refused; a blank host needs an address), and Test connection reaches the real relay program over pinned TLS 1.3 on localhost, refuses a wrong access code or a relay whose key does not match, and reports an unreachable address plainly. 2.1.0: a padded package reaches only the addressed mailbox (the app and the relay derive the same mailbox ID), padding sizes and damaged padding.
 
 RelayEndToEndTest (JVM, 2.1.0) sends a real ENG6 message from one member to two others through the real relay program and checks each opens it, an outsider's mailbox stays empty, and the relay deletes it once both have collected; relay notes travel as ordinary packages, parse strictly, and pad to the same size as a short message. The relay module's own tests (RelayCoreTest, RelayServerTest, RelayMainTest; 16, one of which runs only on macOS/Linux) cover admission by access code, mailbox signatures, ownership, retention, quotas, long polling, code rotation, reading an R1 state, and showing the join link on demand (the saved join-qr.png scans back to the link; typed join, status and new-code; a new code survives a restart; the state folder is owner-only on POSIX systems).
+
+ScreenshotTest (2.4.0) also checks the 📷 button, attaches a photo file the way the camera result does and checks Remove deletes the plain file, and drives New chat: tick Sam, tick Jordan, the button names both, and it opens their small chat.
 
 RelayLinkTest also checks (2.3.0) that the QR a phone shows to share its relay scans back to the same address, key pin and access code at two sizes.
 
