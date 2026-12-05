@@ -1,0 +1,54 @@
+# Enigma release notes
+
+Downloads for the current version are at the root of `main`: [Enigma.apk](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk) (phones) and [enigma-relay.jar](https://github.com/Tersy89/QuietKey/blob/main/enigma-relay.jar) (your own relay server). Open a link and choose **Download raw**.
+
+Enigma is a development prototype. It has not been independently audited.
+
+## 2.1.0 — your own relay server (5 December 2026)
+
+Version 2's main feature: run your own server for Enigma messages. It works alongside Signal and email and doesn't replace them. You own the servers your messages pass through.
+
+**The relay**
+- Run `enigma-relay.jar` on a Mac, Windows PC or Linux computer (Java 17 or newer). It shows a **join QR**. Any phone that scans it can use the relay. There are no accounts, owners or sign-ups.
+- Show the join QR again at any time: type `join` in the relay's window (`qr` also opens it as a picture), or run `java -jar enigma-relay.jar --show-join` in another window. The relay also saves `join-qr.png` and `join-link.txt` in its state folder.
+- Shut out everyone with an old QR: type `new-code`. Phones that should keep using the relay scan the new QR.
+- The relay finds the computer's own network address itself. Use `--public-host` for an address that phones outside your network can reach.
+- Messages are held in memory only, until every recipient has collected them (7 days at most, `--hold-days`). Nothing is logged. On macOS and Linux the state folder (the relay's key and access code) is readable only by your user account.
+
+**On the phone**
+- **Device → Relay server**: scan the join QR. The screen shows **Connected** and lists the people in your groups who use the same relay (**On this relay**).
+- Messages arrive by themselves while Enigma is open and unlocked. You no longer open a file from Signal or email.
+- Chats where everyone is on your relay send by relay automatically (**Send by: Relay (all on relay)**). You can still pick Signal or email for any chat.
+- Replies go back the way a message came.
+- Every message says how it arrived: **via relay**, **via Signal**, **via email**, **via pasted text** or **via file**.
+- Relay messages show **✓ relay** when the relay has them and **✓✓ delivered** when the other phone has them. If a relay message can't be sent, it's marked **not sent**; tap it to try again or send it another way.
+
+**Security**
+- Messages stay end-to-end encrypted with the same keys as before. The relay can't read them, alter them or tell who sent them.
+- Phones accept only the relay whose key matches the QR (TLS 1.3 with a pinned key). Messages are padded to fixed sizes.
+- The relay sees IP addresses, timing and sizes, and which mailbox gets a message. Anyone with the join QR can use the relay, so share it only with people you trust.
+
+**Limits**
+- Phones must be able to reach the relay: the same Wi‑Fi, a forwarded port, or a server with a public address.
+- Messages are collected only while Enigma is open and unlocked.
+
+**Upgrading:** install over 2.0.x. Everything is kept. Phones on 2.0.x can still exchange messages with 2.1.0 by Signal and email.
+
+## 2.0.2 (29 November 2026)
+- An **Undo** bar replaces the "Did it send?" question after sending by another app.
+- **Email** opens your mail app straight to a new message with the Enigma file attached.
+- The chat header shows exactly who gets your message ("To everyone (2): Sam, Jordan").
+
+## 2.0.1 (29 November 2026)
+- **Back** from Signal returns to the chat.
+- New **Send by** button for each chat, and a default way to send.
+
+## 2.0.0 — chat like a messenger (29 November 2026)
+- Conversations: group chats, direct chats and small chats, with sender names and **@mentions**.
+- New message format **ENG6**. 2.0 can't open messages made by 1.x, and 1.x can't open messages made by 2.0, so everyone in a group should update together. Groups, keys and history are kept.
+
+## Older versions
+
+- **1.1.0** (31 October 2026, the last 1.x): [download Enigma.apk 1.1.0](https://github.com/Tersy89/QuietKey/raw/d123984/Enigma.apk) · [README for 1.1.0](https://github.com/Tersy89/QuietKey/blob/d123984/README.md). Use it only with people who are also on 1.x.
+- **2.0.2** (29 November 2026): [download Enigma.apk 2.0.2](https://github.com/Tersy89/QuietKey/raw/ecf6357/Enigma.apk).
+- Every earlier build is in the [history of Enigma.apk](https://github.com/Tersy89/QuietKey/commits/main/Enigma.apk). Per-version build and test evidence is in [VERIFICATION.txt](VERIFICATION.txt).

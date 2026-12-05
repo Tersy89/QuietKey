@@ -31,7 +31,7 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
 public final class RelayTls {
     private RelayTls(){}
     public static final String PROTOCOL="TLSv1.3";
-    private static final char[] STORE_PASSWORD="enigma-relay".toCharArray(); // Protected by file permissions, not this password.
+    private static final char[] STORE_PASSWORD="enigma-relay".toCharArray(); // Protected by the owner-only state folder, not this password.
     private static final String ALIAS="relay";
 
     /** Loads the relay's TLS key from the state folder, creating it on first start. */
@@ -75,5 +75,14 @@ public final class RelayTls {
         };
         SSLContext c=SSLContext.getInstance(PROTOCOL);c.init(null,new TrustManager[]{tm},new SecureRandom());return c;
     }
-    static void ensureDirectory(Path dir)throws IOException{Files.createDirectories(dir);}
+    /**
+     * Creates the state folder. On macOS and Linux it is made owner-only (rwx------), so other users
+     * of the computer can't read the TLS key or the access code; on Windows it keeps the permissions
+     * of the folder it is in (normally the user's own profile).
+     */
+    static void ensureDirectory(Path dir)throws IOException{
+        Files.createDirectories(dir);
+        if(Files.getFileStore(dir).supportsFileAttributeView(java.nio.file.attribute.PosixFileAttributeView.class))
+            Files.setPosixFilePermissions(dir,java.nio.file.attribute.PosixFilePermissions.fromString("rwx------"));
+    }
 }

@@ -33,9 +33,59 @@ Use disposable development data. To retain an installation, install over it and 
 
 ## JVM unit tests
 
-`gradlew testDebugUnitTest` runs the pure-Java tests, with no phone or emulator needed. `SealedProtocolTest`, `JoinProtocolTest`, `JoiningFlowTest`, `LocalJoinTest`, `JoinBootstrapTest` and `InboxTest` cover the 0.7.0 protocol: one-time keys, multiple recipients, group binding, key pools, entropy, joining, introductions, transport frames and labels. `SealedProtocolTest` also checks that damaging either the X25519 or the ML-KEM half of a key stops decryption, and that a signature needs both its Ed25519 and ML-DSA halves. It also checks that removing or blocking a member deletes the keys shared with them unless they are still in another group, and that the owner reserve is kept. `PinBoxTest` covers the PIN key, panic PIN and stored attempt count.
+`gradlew testDebugUnitTest` runs the pure-Java tests, with no phone or emulator needed. `SealedProtocolTest`, `JoinProtocolTest`, `JoiningFlowTest`, `LocalJoinTest`, `JoinBootstrapTest` and `InboxTest` cover the protocol: one-time keys, multiple recipients, group binding, key pools, entropy, joining, introductions, transport frames and labels. Since 2.0.0 they also cover the signed everyone flag and mentions (only recipients can be mentioned, tampering fails), refusal of ENG5 packages with an update hint, group/direct/small conversation threading independent of route (including 1.x records), and mention display and encoding. `SealedProtocolTest` also checks that damaging either the X25519 or the ML-KEM half of a key stops decryption, and that a signature needs both its Ed25519 and ML-DSA halves. It also checks that removing or blocking a member deletes the keys shared with them unless they are still in another group, and that the owner reserve is kept. `PinBoxTest` covers the PIN key, panic PIN and stored attempt count.
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
+
+## Relay on a Mac (enigma-relay.jar from main)
+
+1. Install Java 17 or newer (Temurin from adoptium.net, or `brew install --cask temurin`); `java -version` works in Terminal.
+2. Download enigma-relay.jar from main (Download raw) into its own folder; in Terminal `cd` there and run `caffeinate -i java -jar enigma-relay.jar`. Allow java to accept incoming connections if asked.
+3. The join QR draws as a square of blocks; the link under it shows the Mac's Wi-Fi address (check with `ipconfig getifaddr en0`). `ls -ld enigma-relay-state` shows `drwx------`.
+4. Type `qr`: Preview opens the QR. Type `status`, `join`, `help`. In a second Terminal window in the same folder, `java -jar enigma-relay.jar --show-join` prints the same link.
+5. On each phone: Device → Relay server → Change relay → scan. Both show Connected and each other under ON THIS RELAY; a message shows ✓✓ delivered.
+6. Ctrl+C, start again from the same folder: same link; phones reconnect without scanning.
+
+## 2.1.0 - relay messages (stage R2)
+
+1. Update the relay program on the PC (the new `enigma-relay.jar`; same state folder, so the join link stays the same) and start it.
+2. On both phones: Device → Relay server → scan the join QR (or Change relay). Each shows "Connected: collecting your messages", and after a moment the other phone's name appears under ON THIS RELAY.
+3. In a chat with only those two, the button reads "Send by: Relay (all on relay)". Send: the bubble shows "✓ relay", then "✓✓ delivered" when the other phone has it. The other phone shows it without opening any file, tagged "via relay".
+4. Reply from the other phone: it goes by relay automatically.
+5. Stop the relay and send: the bubble says not sent; tap it, choose Send another way, and Signal still works. Start the relay again: Try the relay again sends it.
+6. Send a message by Signal and open it on the other phone from Signal: it shows "via Signal", and that chat's button says "(how they wrote)" if not everyone is on the relay.
+7. Lock one phone, send to it, unlock it: the message arrives within a few seconds of unlocking (nothing is collected while locked).
+8. A phone not on the relay in a group chat: the button does not pick Relay; choosing Relay anyway leaves it waiting on the relay until that phone joins (up to the hold time).
+
+## 2.0.2 - fixes from the second test
+
+1. Send by Signal and send it; come back: no question, the bubble shows "↗ Signal" and an Undo bar sits above the message box. ✕ hides it.
+2. Send by Signal, press Back in Signal without sending: tap Undo; the message is gone and its text is back.
+3. Send by Email with Gmail (or another mail app) signed in: the mail app opens straight to a new email with the .enigma file attached and subject "Enigma message".
+4. In a group chat the header reads "To everyone (N): names"; tap it for Who gets these. In a direct chat it reads "Direct · only name".
+5. Relay: with the Windows Firewall rule fixed, Device → Relay server → Test connection says "Relay reached".
+
+## 2.0.1 - fixes from the first test
+
+1. Send by Signal, then press Back in Signal without choosing a chat. Enigma is still unlocked and shows the chat, then asks "Did it send?". Choose No: the message is gone and its text is back in the composer.
+2. Send by Signal and send it for real. On return choose Yes: the bubble shows "↗ Signal" without "not confirmed". Choose Not sure on another: it shows "not confirmed"; tapping it asks again.
+3. Stay in Signal more than two minutes, or turn the screen off: Enigma is locked on return.
+4. Send by button under the composer: change the route; tick "Make it my default for all chats"; another chat shows "(default)". Device → Default way to send → Ask each time: chats without their own choice ask again.
+5. Long-press a sent bubble: It was sent, Send again another way, Delete from this phone.
+6. Device → Relay server → Scan the relay's QR code (relay running on a computer on the same Wi-Fi). Test connection says "Relay reached". With the relay stopped, it says it couldn't reach the address. If Windows Firewall blocks Java, it fails the same way.
+
+## Chat 2.0 - priority phone checks
+
+Install 2.0.0 on every phone in the test group first (1.x and 2.0 can't open each other's messages).
+
+1. Group chat: in a three-person group, send in the group chat by Signal. Both others open it: it appears in their group chat with the sender's name, not in a direct chat.
+2. Direct chat: Groups → Manage members → Message → send to one person. Only that person can open it; the third gets "not addressed to you". It appears in the direct chat on both phones.
+3. Small chat: New chat → tick two people → send. It appears in a "Name, Name" chat on all three phones.
+4. Mentions: in the group chat type @, pick a person, send. That person's phone highlights "@You" and the bubble border, and says they were mentioned; the third phone shows "@Name" with its own name for that person.
+5. Routes: send once each by Signal, Email, Other app and Copy as text. "Remember for this chat" sets the route shown under the composer; long-press send changes it. With Signal not installed, Signal is not offered.
+6. Same message twice: long-press a sent bubble → send again by email. The receiver opens the Signal copy and the email copy; the message shows once and the second says "Already received".
+7. Old format: open a message made by a 1.x phone. It is refused with "made by an older Enigma (before 2.0)" and nothing opens.
+8. Back button: leaves a chat for Chats; a photo returns to its chat.
 
 ## Relay program (stage R1)
 
@@ -63,7 +113,7 @@ Run by the owner on two physical phones with the versionCode 12 build: joining b
 4. Join a third phone. After the owner sends any message to the second phone, the second and third phones message each other without "Reduced protection".
 5. Send one message to two people. Both open it; a third member gets "not addressed to you".
 6. View once: the message opens once and is not listed as openable afterwards.
-7. Send as text: paste the ENG5: text into a chat and open it with Receive, then Open pasted text.
+7. Send as text: paste the ENG6: text into a chat and open it with Chats → Open received, then Open pasted text.
 
 ## Automated Android checks
 
@@ -133,6 +183,14 @@ Update both phones to 0.5.0 (installs over 0.4.4; same debug signer). Owner crea
 5. Negative: a short phrase (refused before anything is made), a wrong phrase on either side, a request file opened on a phone that owns no group, an invitation opened on a phone with no waiting request, the same request opened twice for two groups, a modified file. All must be refused with a plain message.
 
 ## README screenshots
+
+MessageRecordTest (instrumentation, runs by default and touches no vault or keys) checks that a history record saved by 1.1.0 still reads after the 2.0.0 upgrade (and counts as sent), and that the 2.0.0 fields and the 2.0.1 "not confirmed" state survive saving.
+
+RelayLinkTest (JVM) checks the relay setting: the setup link the relay prints is parsed strictly (damaged prefix, port, pin, code, host or duplicate fields refused; a blank host needs an address), and Test connection reaches the real relay program over pinned TLS 1.3 on localhost, refuses a wrong access code or a relay whose key does not match, and reports an unreachable address plainly. 2.1.0: a padded package reaches only the addressed mailbox (the app and the relay derive the same mailbox ID), padding sizes and damaged padding.
+
+RelayEndToEndTest (JVM, 2.1.0) sends a real ENG6 message from one member to two others through the real relay program and checks each opens it, an outsider's mailbox stays empty, and the relay deletes it once both have collected; relay notes travel as ordinary packages, parse strictly, and pad to the same size as a short message. The relay module's own tests (RelayCoreTest, RelayServerTest, RelayMainTest; 16, one of which runs only on macOS/Linux) cover admission by access code, mailbox signatures, ownership, retention, quotas, long polling, code rotation, reading an R1 state, and showing the join link on demand (the saved join-qr.png scans back to the link; typed join, status and new-code; a new code survives a restart; the state folder is owner-only on POSIX systems).
+
+RelayFlowTest (instrumentation, opt-in with -e enigmaRelay "<join link with host 10.0.2.2>", fresh disposable emulator, relay program running on the PC) seeds a phone with a group shared with "Sam" and plays Sam with Sam's own keys: the phone must announce itself, receive Sam's message by itself tagged "via relay", pick Relay for the reply automatically, deliver it, and show ✓✓ after Sam's receipt.
 
 docs/screenshots comes from ScreenshotTest. It is opt-in and emulator-only, and needs a fresh installation. It seeds demo members (Sam, Jordan) and genuinely encrypted demo messages, then renders the real screens from inside the app, because FLAG_SECURE blocks screen capture. Run it on a disposable emulator only:
 

@@ -4,13 +4,13 @@ Enigma is an Android app that gives you and the people you trust **your own encr
 
 You write the message in Enigma, and it becomes a small encrypted `.enigma` file (or a block of encrypted text) that only the people you chose can open. Send it however you like. On their phone they tap the file, choose Enigma, and read it there.
 
-**Version 1.1.0.** [Download](#download) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) (planned) · [How the security works](#how-the-security-works)
+**Version 2.1.0: your own relay server.** [Download](#download) · [Release notes](RELEASE_NOTES.md) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) · [How the security works](#how-the-security-works)
 
 - **Your keys, made on your phone.** Each phone makes its own keys, mixing the system's secure randomness with live camera and motion-sensor input. No account, no server, no phone number.
 - **Two families of cryptography at once.** Every key agreement is X25519 **plus** ML-KEM-768 (post-quantum), and every signature is Ed25519 **plus** ML-DSA-65. An attacker would have to break both families.
 - **A fresh key for every message.** Each message uses a one-time key whose private half is deleted once the message is opened, so a copy someone captured in transit can't be opened later, even with your phone (forward secrecy). Enigma's own history of messages you opened or sent is a different matter: it stays readable to whoever unlocks the phone. See [what forward secrecy covers](SECURITY.md#forward-secrecy-what-it-covers).
 - **Works over any channel.** Enigma doesn't send anything itself. The messenger or email only ever carries ciphertext.
-- **Send to one person or several.** Every recipient is signed into the message, so a message can't be re-addressed to someone else.
+- **Chats like a messenger.** Each group has a group chat for everyone, kept apart from direct chats (one person) and small chats (people you pick). Type @ to mention someone. One thread per chat whichever way a message travels: Signal, email, any app or pasted text. Every recipient and mention is signed into the message, so a message can't be re-addressed or moved to another chat.
 - **Join in person or from a distance.** Together, people join by scanning a QR code or tapping phones (NFC); keys travel over a short-lived private Wi-Fi link with an extra layer of encryption and a six-digit check code. Apart, they swap two small files over Signal (or any app), protected by a passphrase they agreed by voice.
 - **Two-step unlock with a self-destruct.** Passphrase or fingerprint, then a 4-digit PIN typed on Enigma's own number pad. Five wrong PINs, or a panic PIN you choose (9999 until you change it), erase Enigma's keys and data.
 - **Read inside the app.** Received photos and text open inside Enigma. Nothing readable is saved to the phone unless you choose **Save to device**, which asks for your passphrase. Enigma locks whenever you leave it and blocks screenshots.
@@ -19,21 +19,27 @@ You write the message in Enigma, and it becomes a small encrypted `.enigma` file
 
 ## Screenshots
 
-| Conversations | A conversation | A received photo |
+| Chats: group, direct and small | A group chat with an @mention | A direct chat |
 |---|---|---|
-| <img src="docs/screenshots/02-messages.png" width="240" alt="Messages list with Send and Receive"> | <img src="docs/screenshots/03-chat.png" width="240" alt="Conversation with Sam"> | <img src="docs/screenshots/04-photo.png" width="240" alt="Encrypted photo opened inside Enigma"> |
+| <img src="docs/screenshots/02-messages.png" width="240" alt="Chats list with group chats, then direct and small chats"> | <img src="docs/screenshots/03-chat.png" width="240" alt="Family group chat with sender names and an @mention"> | <img src="docs/screenshots/05-message.png" width="240" alt="Direct chat with Sam showing text, a file and a photo"> |
 
-| Send: message, group, people | Join a group in person | Second step: PIN on Enigma's own pad |
+| Choose how it travels | Join a group in person | Second step: PIN on Enigma's own pad |
 |---|---|---|
-| <img src="docs/screenshots/06-send.png" width="240" alt="Send screen"> | <img src="docs/screenshots/09-join.png" width="240" alt="Join a group options"> | <img src="docs/screenshots/10-pin.png" width="240" alt="PIN screen with the in-app number pad"> |
+| <img src="docs/screenshots/06-send.png" width="240" alt="Send by Signal, email, another app or as text"> | <img src="docs/screenshots/09-join.png" width="240" alt="Join a group options"> | <img src="docs/screenshots/10-pin.png" width="240" alt="PIN screen with the in-app number pad"> |
 
 *These show demo people and messages on an emulator. The messages are really encrypted, created by `ScreenshotTest`. Enigma blocks normal screenshots, so these are rendered from inside the app.*
 
 ## Download
 
-**[Download Enigma.apk (1.0.0) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
+**[Download Enigma.apk (2.1.0) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
 
-**What this file is.** It is the project's debug-signed build, so Android shows it as **Enigma (test)** and may warn that the source is unknown. It is not a Play Store release and is not signed with a separate release key. There is no account or server. A newer `Enigma.apk` installs over an older one and keeps your data.
+**Your own relay server (optional):** [download enigma-relay.jar](https://github.com/Tersy89/QuietKey/blob/main/enigma-relay.jar) (**Download raw**) and follow [Run your own relay](#run-your-own-relay) below.
+
+**Older versions:** [Enigma 1.1.0](https://github.com/Tersy89/QuietKey/raw/d123984/Enigma.apk) and others are listed in the [release notes](RELEASE_NOTES.md#older-versions).
+
+**What this file is.** It is the project's debug-signed build, so Android shows it as **Enigma (test)** and may warn that the source is unknown. It is not a Play Store release and is not signed with a separate release key. There is no account. A server is optional: your own relay, if you run one. A newer `Enigma.apk` installs over an older one and keeps your data.
+
+**Upgrading from 1.x to 2.0.** Groups, keys and history are kept, but the message format changed (ENG6): 2.0 can't open messages made by 1.x and 1.x can't open messages made by 2.0, so everyone in a group should update together. Messages sent with 1.x stay in your history (as direct chats).
 
 **Upgrading from 0.6.0 or an early 0.7.0 test build.** Keys and group formats changed (new key types, joining and message formats), so earlier groups cannot be used. Enigma keeps your old data untouched until you choose **Start fresh**, then everyone rejoins in person.
 
@@ -43,8 +49,8 @@ Use disposable data while testing. There is no passphrase recovery.
 
 1. **Set up:** choose a passphrase, a 4-digit PIN and a panic PIN, name your phone, and move the camera for five seconds.
 2. **Invite:** the group owner taps **Invite new recipient → Nearby: scan or tap**; the other person taps **Join group → Nearby: scan or tap** and scans the QR code (or holds the phones together). Both screens show the same six-digit code; both confirm only if they match.
-3. **Send:** **Messages → Send** → type or pick a file → group → people → **Encrypt & share**, then pick WhatsApp, email or any app.
-4. **Receive:** tap the `.enigma` file in that app and choose **Enigma** (or **Messages → Receive**).
+3. **Chat:** open the group chat (or **New chat** for a direct chat), type, and tap send. The first time, pick Signal, email or another app; Enigma remembers it for that chat.
+4. **Receive:** tap the `.enigma` file in that app and choose **Enigma** (or **Chats → Open received**). It lands in the right chat.
 
 The **[user guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** walks through every step with screenshots, covers troubleshooting, and explains the security in plain language.
 
@@ -67,7 +73,7 @@ If a flaw or a quantum computer breaks one cryptographic family, the other still
 3. Name the device and complete live camera setup: at least five seconds and 60 frames. No video or audio is saved. Camera and motion-sensor input are mixed into your keys alongside Android's secure random generator. Your identity keys are stored only inside the passphrase-protected vault.
 4. **Device → Security & unlock** provides **Lock Enigma now**, passphrase change, **Change PIN or panic PIN**, and optional fingerprint unlock on supported Android 8+ devices with strong enrolled biometrics. Fingerprint replaces only the passphrase step; the PIN is always asked next. Changing the passphrase disables biometric unlock.
 
-Leaving the app locks it; screen-off always locks. Camera setup and system file pickers have a controlled allowance of at most two minutes; scanning the owner's joining code allows at most five minutes and Android's Wi-Fi connection prompt 90 seconds. Active nearby transfers close when the app locks, closes or leaves the foreground outside those handoffs. Fresh passphrase entry is required before readable-file export, reset and security-setting changes.
+Leaving the app locks it; screen-off always locks. Camera setup, system file pickers and handing a message to another app have a controlled allowance of at most two minutes; scanning the owner's joining code allows at most five minutes and Android's Wi-Fi connection prompt 90 seconds. Active nearby transfers close when the app locks, closes or leaves the foreground outside those handoffs. Fresh passphrase entry is required before readable-file export, reset and security-setting changes.
 
 ## Join a group
 
@@ -94,17 +100,46 @@ Private identity keys never leave the phone. Names and self-signed keys alone do
 
 The owner repeats this for each new device, up to 30 per group. When someone joins later, the owner's signed member list travels inside messages, so existing members learn about the new person and can message them at full protection. A device identity can join multiple groups, each with an independent secret.
 
-## Messages: send and receive
+## Chats: send and receive
 
-Three tabs: **Messages**, **Groups** and **Device**. Messages lists your conversations (one per person per group), newest first, with **Send** and **Receive** at the top and inside each conversation.
+Three tabs: **Chats**, **Groups** and **Device**. Chats lists each group's **group chat** (to everyone in the group), then your **direct chats** (you and one person) and **small chats** (people you picked), newest first. One-to-one and one-to-many never mix: which chat a message belongs to comes from its signed recipient list and a signed "sent to everyone" flag.
 
-**Send:** type a message *or* choose a file/photo → choose the group → tick one or more people (up to 50) → optionally set an expiry or **View once** → **Encrypt & share**. Enigma makes a `.enigma` file that only the chosen people can open and opens Android's share sheet, so you can send it with WhatsApp, email or anything else, or later save it for a USB copy (open the item → **Save .enigma file (for USB)**). **Send as text instead** makes a block of text starting `ENG5:` to paste into a chat. Sharing leaves Enigma, so it locks; unlock to continue.
+**Send:** open a chat (or **New chat**: choose a group, then the group chat or people; **Groups → Manage members → Message** works too), type, and tap send. In a group or small chat, type **@** to mention someone. **+** attaches a file or photo; the timer button sets an expiry or **View once**. The first time, choose how it travels: **Signal**, **Email**, **Other app** or **Copy as text** (a block starting `ENG6:`). The **Send by: … ▾** button under the message box shows and changes how this chat sends, and can make it your default for all chats (also in **Device → Default way to send**). Long-press send to send once another way. Enigma stays unlocked for up to two minutes while you are in the other app, so Back brings you to the chat. If it didn't go, tap **Undo** above the message box to take it back and get your text back. Enigma can't see whether another app delivered it; only messages sent by your relay get ✓✓ delivered. The chat header shows exactly who gets what you type ("To everyone (2): Sam, Jordan"); tap it to see the list or message someone privately. Long-press a sent bubble to mark it sent, send it again another way or delete it from this phone.
 
-**Receive:** tap the `.enigma` file in your messenger or file manager and choose **Enigma**, or use **Messages → Receive → Open .enigma file**. Enigma works out the group from the file, checks the sender's signature and opens it: photos and text are shown inside the app; other file types show their name and size. **Save to device** asks for your passphrase and writes a readable copy where you choose. Pasted encrypted text works too (**Receive → Open pasted text**). Nothing readable is written to storage unless you save it. A group member who was not chosen as a recipient sees "not addressed to you".
+**Relay server (2.1.0):** messages can travel through your own relay instead of Signal or email (see [Run your own relay](#run-your-own-relay)). Chats where everyone is on the relay send by relay automatically, replies go back the way a message came, every message says how it arrived (via relay, Signal, email), and relay messages show ✓ and ✓✓ delivered. They stay end-to-end encrypted: the relay can't read them or tell who sent them, and deletes them once collected. Enigma collects while it is open and unlocked.
+
+
+**Receive:** tap the `.enigma` file in Signal, your email or file manager and choose **Enigma**, or use **Chats → Open received** (a file, or pasted text). Enigma works out the group, checks the sender's signature and puts the message straight into the right chat, whichever way it came. A copy that arrives twice (say by Signal and by email) shows once. Typed text shows in the bubble; tap a photo or file to open it. **Save to device** asks for your passphrase and writes a readable copy where you choose. Nothing readable is written to storage unless you save it. A group member who was not a recipient sees "not addressed to you".
 
 Each message is encrypted once, and the content key is wrapped separately for each recipient from their own one-time key, the sender's keys and the group secret. Files up to 50 MiB are supported; names and types are encrypted. A file that can't be read (older format, other keys, damaged) shows a plain explanation and opens nothing.
 
 History keeps the latest 200 items and up to 150 MiB of encrypted files inside Enigma. Opened text and metadata live inside the encrypted vault; file packages stay encrypted in private storage. Original and saved files remain wherever you put them.
+
+## Run your own relay
+
+A relay is a small program that carries Enigma messages between phones. Run it on any computer that stays on, with Java 17 or newer. It keeps nothing on disk except its own key and access code.
+
+**On a Mac**
+1. Install Java: download **Temurin** (17 or newer, the `.pkg` for your Mac) from [adoptium.net](https://adoptium.net) and open it, or run `brew install --cask temurin`. Check in Terminal: `java -version`.
+2. [Download enigma-relay.jar](https://github.com/Tersy89/QuietKey/blob/main/enigma-relay.jar) (**Download raw**). Make a folder for it, for example `enigma-relay` in your home folder, and move the jar there.
+3. In Terminal:
+   ```sh
+   cd ~/enigma-relay
+   caffeinate -i java -jar enigma-relay.jar
+   ```
+   `caffeinate -i` stops the Mac sleeping while the relay runs. If macOS asks whether **java** may accept incoming network connections, choose **Allow**.
+4. The relay prints its join QR and finds the Mac's network address itself. On each phone: **Device → Relay server → Scan the relay's QR code** (or **Change relay** if one is already set). Type `qr` to open the QR as a picture.
+5. Leave the Terminal window open; closing it (or Ctrl+C) stops the relay.
+
+**On Windows or Linux** it's the same: install Java 17 or newer, then `java -jar enigma-relay.jar` in the folder with the jar. On Windows, allow Java through the firewall for private networks.
+
+**Every time:** start it from the same folder. It keeps its key and code in `enigma-relay-state` there; a new folder means a new relay that every phone must scan again. Keep that folder private: it holds the relay's key and its access code.
+
+**While it runs**, type in its window: `join` shows the join QR and link again, `qr` also opens the picture, `new-code` shuts out old QRs (phones that should stay scan the new one), `status` shows waiting messages, `help` lists these. From another window, `java -jar enigma-relay.jar --show-join` prints the QR too, and the state folder has `join-qr.png`.
+
+**Options:** `--port 8443`, `--public-host <name or address>` (when phones reach it from outside your network: a forwarded port or a server), `--hold-days 7`, `--max-memory-mb 1024`, `--state <folder>`.
+
+**Reaching it:** phones on the same Wi-Fi work straight away. From elsewhere, forward the port on your router or run the relay on a server with a public address, and start it with `--public-host`.
 
 ## Expiry and view once
 
