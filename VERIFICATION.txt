@@ -1,3 +1,13 @@
+Design proposal: optional group relay - 29 November 2026
+
+Owner request: an optional, self-hosted relay so groups can deliver messages without Signal, with
+read receipts and multiple servers for redundancy, never replacing Enigma's encryption or manual
+sharing. Recorded as planned work in SYSTEM_DESIGN.md ("Planned: optional group relay", decision 14)
+and SECURITY.md ("Planned: optional group relay"). Documentation only: no code, build or test was
+changed or run, and nothing here describes the 1.1.0 build. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Documentation check for 1.1.0 - 27 November 2026
 
 A separate review reported a gap between code and documentation. The code was re-read against
