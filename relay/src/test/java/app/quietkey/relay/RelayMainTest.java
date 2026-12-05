@@ -54,4 +54,10 @@ public final class RelayMainTest {
         RelayCore reloaded=new RelayCore(state.resolve("relay-state.properties"),System::currentTimeMillis,1<<20,1<<22,86_400_000L);
         assertArrayEquals("the new code is kept after a restart",core.accessCode(),reloaded.accessCode());
     }
+    @Test public void theStateFolderIsOwnerOnlyOnMacAndLinux()throws Exception{
+        Path dir=tmp.getRoot().toPath().resolve("fresh");
+        RelayTls.ensureDirectory(dir);
+        Assume.assumeTrue("POSIX permissions (macOS, Linux)",Files.getFileStore(dir).supportsFileAttributeView(java.nio.file.attribute.PosixFileAttributeView.class));
+        assertEquals("rwx------",java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(dir)));
+    }
 }

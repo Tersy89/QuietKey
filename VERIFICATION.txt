@@ -1,3 +1,29 @@
+Relay for Mac and release 2.1.0 to main - 5 December 2026
+
+Owner request: merge to main with release notes (including a link to the old version); the relay is
+version 2's main feature and the owner will install it on a Mac unaided. Changes: enigma-relay.jar
+published at the root of main (9,127,552 bytes, SHA-256
+aba0331eff62b3b40092f58187cb0feee5b007c3eeace1fec59e8406acfe83a9); RELEASE_NOTES.md (2.1.0 back to 2.0.0, links to the
+1.1.0 and 2.0.2 APKs at their commits); README download links and a "Run your own relay" section with
+Mac steps. The relay now makes its state folder owner-only on macOS/Linux (previously it relied on
+the umask, so the TLS key and access code could be readable by other users of a Mac) and puts this
+computer's local network address in the join link when --public-host is not given. join-link.txt and
+join-qr.png are git-ignored. Enigma.apk unchanged (2.1.0, SHA-256 9aebac7c...).
+
+Executed on this PC: gradlew :relay:test :relay:relayJar: success, 16 relay JVM tests, 0 failures, 1
+skipped on Windows (the POSIX permission test). The same jar on Fedora Linux 44 under WSL with
+OpenJDK 25 (a Unix system and a newer Java than this build, standing in for macOS): fresh start in an
+empty folder with umask 022 made enigma-relay-state drwx------; the console QR drew in blocks (50
+lines); typed join, status and an unknown command answered; --show-join from a second process printed
+the same link; a probe program sent a package anonymously and collected it from its mailbox over
+pinned TLS 1.3, and a wrong access code was refused; a restart kept the same link. On Windows the
+address detection put 192.168.68.56 (this PC's Wi-Fi address) in the link. The owner's relay on this
+PC was not changed by this step.
+Not run: macOS itself (Gatekeeper, the incoming-connection prompt, Preview opening the QR, en0
+detection, caffeinate); phones scanning a relay on a Mac. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Relay program update (app unchanged at 2.1.0): show the join QR at any time - 5 December 2026
 
 Owner request: the running relay must be able to display its join code and QR. Built: typing join in

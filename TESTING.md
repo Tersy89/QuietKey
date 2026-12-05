@@ -37,6 +37,15 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## Relay on a Mac (enigma-relay.jar from main)
+
+1. Install Java 17 or newer (Temurin from adoptium.net, or `brew install --cask temurin`); `java -version` works in Terminal.
+2. Download enigma-relay.jar from main (Download raw) into its own folder; in Terminal `cd` there and run `caffeinate -i java -jar enigma-relay.jar`. Allow java to accept incoming connections if asked.
+3. The join QR draws as a square of blocks; the link under it shows the Mac's Wi-Fi address (check with `ipconfig getifaddr en0`). `ls -ld enigma-relay-state` shows `drwx------`.
+4. Type `qr`: Preview opens the QR. Type `status`, `join`, `help`. In a second Terminal window in the same folder, `java -jar enigma-relay.jar --show-join` prints the same link.
+5. On each phone: Device → Relay server → Change relay → scan. Both show Connected and each other under ON THIS RELAY; a message shows ✓✓ delivered.
+6. Ctrl+C, start again from the same folder: same link; phones reconnect without scanning.
+
 ## 2.1.0 - relay messages (stage R2)
 
 1. Update the relay program on the PC (the new `enigma-relay.jar`; same state folder, so the join link stays the same) and start it.
@@ -179,7 +188,7 @@ MessageRecordTest (instrumentation, runs by default and touches no vault or keys
 
 RelayLinkTest (JVM) checks the relay setting: the setup link the relay prints is parsed strictly (damaged prefix, port, pin, code, host or duplicate fields refused; a blank host needs an address), and Test connection reaches the real relay program over pinned TLS 1.3 on localhost, refuses a wrong access code or a relay whose key does not match, and reports an unreachable address plainly. 2.1.0: a padded package reaches only the addressed mailbox (the app and the relay derive the same mailbox ID), padding sizes and damaged padding.
 
-RelayEndToEndTest (JVM, 2.1.0) sends a real ENG6 message from one member to two others through the real relay program and checks each opens it, an outsider's mailbox stays empty, and the relay deletes it once both have collected; relay notes travel as ordinary packages, parse strictly, and pad to the same size as a short message. The relay module's own tests (RelayCoreTest, RelayServerTest, RelayMainTest; 15) cover admission by access code, mailbox signatures, ownership, retention, quotas, long polling, code rotation, reading an R1 state, and showing the join link on demand (the saved join-qr.png scans back to the link; typed join, status and new-code; a new code survives a restart).
+RelayEndToEndTest (JVM, 2.1.0) sends a real ENG6 message from one member to two others through the real relay program and checks each opens it, an outsider's mailbox stays empty, and the relay deletes it once both have collected; relay notes travel as ordinary packages, parse strictly, and pad to the same size as a short message. The relay module's own tests (RelayCoreTest, RelayServerTest, RelayMainTest; 16, one of which runs only on macOS/Linux) cover admission by access code, mailbox signatures, ownership, retention, quotas, long polling, code rotation, reading an R1 state, and showing the join link on demand (the saved join-qr.png scans back to the link; typed join, status and new-code; a new code survives a restart; the state folder is owner-only on POSIX systems).
 
 RelayFlowTest (instrumentation, opt-in with -e enigmaRelay "<join link with host 10.0.2.2>", fresh disposable emulator, relay program running on the PC) seeds a phone with a group shared with "Sam" and plays Sam with Sam's own keys: the phone must announce itself, receive Sam's message by itself tagged "via relay", pick Relay for the reply automatically, deliver it, and show ✓✓ after Sam's receipt.
 

@@ -24,7 +24,7 @@ import java.util.Map;
 
 /**
  * Runs a relay: java -jar enigma-relay.jar [--port 8443] [--state DIR] [--bind ADDRESS]
- * [--public-host NAME] [--new-code] [--hold-days 7] [--max-memory-mb 1024], or --show-join to print
+ * [--public-host NAME (default: this computer's local network address)] [--new-code] [--hold-days 7] [--max-memory-mb 1024], or --show-join to print
  * the join QR of a relay that is already running. While it runs, typing join, qr (also opens the picture), new-code,
  * status or help in its window shows the join QR again, changes the code, or shows counts. Each start
  * and code change also writes join-link.txt and join-qr.png into the state folder.
@@ -61,6 +61,8 @@ public final class RelayMain {
             if(!link.startsWith("enigma-relay:")){out.println("Damaged "+f);System.exit(1);}
             printJoin(out,link,state);return;
         }
+        boolean detected=false;
+        if(host==null&&!"127.0.0.1".equals(bind)){host=localAddress();detected=host!=null;}
         RelayTls.ensureDirectory(state);
         KeyStore ks=RelayTls.loadOrCreate(state.resolve("relay-tls.p12"));
         byte[] pin=RelayTls.pin(ks);
@@ -76,7 +78,8 @@ public final class RelayMain {
         out.println("Messages are end-to-end encrypted: this relay can't read them. They are held in memory only");
         out.println("and deleted once collected or after "+holdDays+" days. Nothing is logged.");
         printJoin(out,link,state);
-        if(host==null)out.println("No --public-host given: each phone types this relay's address.");
+        if(detected)out.println("Address "+host+" found on this computer's network. Phones elsewhere need --public-host with an address they can reach.");
+        else if(host==null)out.println("No address in the join link: start with --public-host <this computer's address>.");
         out.println(COMMANDS);
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));
         final String h=host;final int p=server.port();final Path st=state;
@@ -121,6 +124,24 @@ public final class RelayMain {
         out.println(link);
         if(state!=null&&Files.exists(state.resolve(PNG_FILE)))out.println("The same QR as an image: "+state.resolve(PNG_FILE).toAbsolutePath().normalize());
         out.println();
+    }
+
+    /** This computer's address on its local network (192.168.x, 10.x or 172.16-31.x), or null. */
+    static String localAddress(){
+        try{
+            String any=null;
+            for(java.net.NetworkInterface ni:java.util.Collections.list(java.net.NetworkInterface.getNetworkInterfaces())){
+                if(!ni.isUp()||ni.isLoopback()||ni.isVirtual()||ni.isPointToPoint())continue;
+                String n=ni.getName().toLowerCase(java.util.Locale.ROOT)+" "+String.valueOf(ni.getDisplayName()).toLowerCase(java.util.Locale.ROOT);
+                if(n.contains("docker")||n.contains("vmnet")||n.contains("virtualbox")||n.contains("hyper-v")||n.contains("wsl")||n.contains("utun")||n.contains("bridge"))continue;
+                for(InetAddress a:java.util.Collections.list(ni.getInetAddresses())){
+                    if(!(a instanceof java.net.Inet4Address)||!a.isSiteLocalAddress())continue;
+                    if(a.getHostAddress().startsWith("192.168."))return a.getHostAddress();
+                    if(any==null)any=a.getHostAddress();
+                }
+            }
+            return any;
+        }catch(Exception e){return null;}
     }
 
     /** Opens join-qr.png in the computer's picture viewer, where there is a desktop. */
