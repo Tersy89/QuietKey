@@ -1,3 +1,47 @@
+Enigma 2.5.0 (versionCode 23): CPace for joining by file - 10 December 2026
+
+Owner request after a review of the joining design for a planned white paper: replace the passphrase
+tag on remote joining files with a password-authenticated key exchange (CPace), lock the join to one
+try, let the joiner choose how long a request lasts, say in the app that this method is less secure
+than Nearby joining, and update the guide (Device -> How to use) and the security documents. Built:
+new CPace class (CPACE-X25519-SHA512, draft-irtf-cfrg-cpace-21); JoinPhrase rewritten for EJP2 files
+(request carries Ya; the QKG4 invitation is wrapped in AES-256-GCM under the CPace key and stays
+recipient-encrypted and owner-signed inside); one request per passphrase on the owner's phone
+(Vault.joinPhrasesUsed); the first invitation that fails to open cancels the joiner's request;
+request lifetimes of 1 hour, 1 day, 7 days or 30 days; EJP1 files refused with an update hint; notes in
+the Join group and Invite menus, under the passphrase box and in the guide. Enigma.apk rebuilt
+(debug-signed, 2.5.0, 6,413,230 bytes, SHA-256
+c986e9f19e6a64045e2bf0ec94bee67449dd4af634c24700c5b3f6cecbb3ddef). docs/screenshots/09-join.png
+regenerated from ScreenshotTest demo data; the other screenshots were left as they were.
+
+Executed on this PC: gradlew testDebugUnitTest assembleDebug lintDebug assembleDebugAndroidTest
+:relay:test: success, 101 app JVM tests, 0 failures; lint 0 errors, 35 warnings. New CPaceTest (4):
+length prefixes, generator, Ya, Yb, K and ISK equal the draft's appendix B.1 vectors; the seven
+low-order points are refused and the five other listed points give the listed results. JoinPhraseTest
+rewritten (11): full exchange joins; wrong passphrase does not open; a swapped request made with a
+wrong guess gets an invitation it cannot open; a request with the friend's Ya but other keys fails;
+an invitation cannot be opened without the joiner's kept scalar even with the passphrase; changed
+Yb, nonce or ciphertext refused; a low-order Yb and an invitation for another request are refused
+without counting as a wrong passphrase; EJP1 and malformed files refused; one request per passphrase;
+the four lifetimes accepted and others refused; a 30-day request joins. One JoinPhraseTest
+expectation was wrong on its first run after the request tag was added (it expected "wrong
+passphrase" where the code now says "different request"); the test was corrected.
+Disposable EnigmaShots emulator (Android 15), app data cleared before each run: ScreenshotTest OK
+twice, the second time with the new joining-by-file walkthrough: request made through the screens
+(lifetime choice, note under the passphrase box, Request ready); an invitation made with a different
+passphrase cancelled the request and the correct invitation then found no request waiting; a second
+request joined a demo owner's group; as owner, a demo request was invited through the screens and
+the same passphrase was refused for a second demo request. Default instrumentation run OK (8 tests).
+Reviewed by reading: one guess per swapped request or forged invitation; request bound into the
+exchange through sid; reflection and low-order inputs; rollback of the passphrase record when the
+invitation is refused. This review was by the same author as the code.
+Not run: physical phones; two real phones joining by file through Signal; opening the files from
+Signal or another app (the walkthrough calls the same handler directly); the file picker routes;
+the 1-hour expiry on a clock; a 2.4.0 phone meeting a 2.5.0 file. The nearby check-code limit noted
+in SECURITY.md was found by reading and has not been tested. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.4.0 (versionCode 22): take a photo in the chat, simpler New chat - 5 December 2026
 
 Owner requests: add taking a photo live in the app, not just as an attachment; make New chat simple

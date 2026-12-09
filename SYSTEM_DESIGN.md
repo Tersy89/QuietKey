@@ -1,6 +1,6 @@
 # Enigma system design
 
-Version: 2.4.0 (versionCode 22), a development prototype release. Updated: 5 December 2026.
+Version: 2.5.0 (versionCode 23), a development prototype release. Updated: 10 December 2026.
 
 This is the living description of the implemented system. Update it with the code whenever its architecture, workflows, security or limitations change. Test evidence belongs in VERIFICATION.txt; threat details belong in SECURITY.md. Planned work is listed separately at the end. Earlier versions (0.3 to 0.6.0) used RSA identities, QKD3/file-v3 packets and QKJ1/QKG2/QKA1 joining; those were removed in 0.7.0 and are described only in the change log.
 
@@ -24,7 +24,8 @@ Goals that must be kept: key generation uses OS randomness with live camera and 
 | SealedProtocol | ENG6 messages: one content key, per-recipient wrapping, signed inner header, refill keys and roster carrier |
 | JoinProtocol | QKJ4/QKG4/QKA4: request, recipient-encrypted invitation, receipt, owner-signed roster |
 | JoiningFlow | Fresh and resumed requests, bounded saved invitations, pending cleanup |
-| JoinPhrase | EJP1 passphrase tag for remote joining files: normalisation, strength rule, PBKDF2 key, HMAC seal/open |
+| JoinPhrase | EJP2 remote joining files: passphrase normalisation and strength rule, the CPace exchange around the request and invitation, the outer AES-GCM layer, one request per passphrase |
+| CPace | CPACE-X25519-SHA512 (draft-irtf-cfrg-cpace-21): generator by Elligator2, scalar multiplication with low-order points refused, session key |
 | JoinBootstrap | QKB1 single-QR/NFC packet, one-time KEK, transport key and check-code derivation, owner pinning |
 | NearbyJoinDialog, JoinNfcService, LocalJoinWire, LocalJoinSession, SecureCaptureActivity | Foreground nearby joining: local-only hotspot or same Wi-Fi, QR display and scan, NFC, EJW1 frames, ordering and approval |
 | Vault | Atomic encrypted storage of identity, pools, groups, rosters and history metadata; loaded secrets live only in an unlocked session |
@@ -105,7 +106,7 @@ sequenceDiagram
 2. One-time KEK from QKB1. HKDF-SHA-256(KEK, "Enigma/join-bootstrap/v1", "transport") keys every EJW1 frame (AES-256-GCM, fresh 12-byte nonce, header as AAD).
 3. QKG4 recipient encryption and owner signature: X25519 (ephemeral and static) plus ML-KEM-768 to the joiner's backup key (info "Enigma/invite/v4"), AES-GCM over group ID, name, expiry, secret, roster and key supply, header binding the owner key, B's fingerprint, request ID and lifetime. Holding the KEK does not open it. B refuses any invitation whose owner fingerprint differs from QKB1.
 
-QKJ4 carries B's public keys, name, a random 16-byte request ID, B's backup key and 20 reserve keys for the owner, and a signed lifetime of exactly five minutes (nearby) or seven days (remote files); any other lifetime is refused. QKG4 carries 100 one-time public keys for B; QKA4 carries 100 for the owner. Packet limits: request 64,000, invitation 600,000, receipt 200,000 characters, roster 256 KiB.
+QKJ4 carries B's public keys, name, a random 16-byte request ID, B's backup key and 20 reserve keys for the owner, and a signed lifetime of exactly five minutes (nearby) or, for remote files, one hour, one day, seven days or 30 days (JoinProtocol.FILE_WINDOWS); any other lifetime is refused. QKG4 carries 100 one-time public keys for B; QKA4 carries 100 for the owner. Packet limits: request 64,000, invitation 600,000, receipt 200,000 characters, roster 256 KiB.
 
 ### Owner side
 
@@ -127,25 +128,32 @@ LocalJoinWire EJW1 uses a 4-byte magic, 1-byte mode, 1-byte type, 4-byte per-dir
 
 ### Remote joining by file (Signal, email, USB)
 
-Implemented in 1.1.0, replacing the 1.0.0 manual transfer (five-minute request, live check-code comparison, confirmation file).
+Implemented in 1.1.0 with a passphrase tag (EJP1: PBKDF2 key, HMAC over each file). 2.5.0 replaced the tag with a CPace exchange (EJP2), because the tag let anyone holding a request file test passphrase guesses offline. EJP1 files are refused with an update hint.
 
 ```mermaid
 sequenceDiagram
   participant B as Joining phone
   participant A as Owner phone
   Note over A,B: Agree a passphrase by voice (4+ words)
-  B->>B: QKJ4 request, 7-day lifetime; K = PBKDF2(phrase, SHA-256(domain || QKJ4)); store K in vault
-  B->>A: EJP1 tag(K,"request") . QKJ4 (share sheet: Signal, email, USB)
-  A->>A: Type phrase; derive K from received QKJ4; refuse unless tag matches; Invite
-  A->>B: EJP1 tag(K,"invitation") . QKG4 (encrypted to B, owner-signed)
-  B->>B: Refuse unless tag matches stored K; verify QKG4; Join
+  B->>B: Choose lifetime; QKJ4 request; sid = SHA-256(domain || 0 || QKJ4); G = generator(phrase, domain, sid); ya random; Ya = X25519(ya, G); keep ya, Ya in vault
+  B->>A: EJP2:R . Ya . QKJ4 (share sheet: Signal, email, USB)
+  A->>A: Verify QKJ4; show name and fingerprint; type phrase; one request per phrase; Invite
+  A->>A: yb random; Yb = X25519(yb, G); K = X25519(yb, Ya); key = HKDF(ISK); wrap QKG4
+  A->>B: EJP2:I . Yb . (request tag || nonce || AES-GCM(key, QKG4))
+  B->>B: Request tag matches; K = X25519(ya, Yb); open outer layer (one try); verify QKG4; Join
   B->>A: First ENG6 message: owner marks B Joined
 ```
 
-1. B: **Join group → By Signal or file: make my request** asks for the passphrase (JoinPhrase.requireStrong: at least 4 words and 16 characters after normalisation, which lower-cases and folds spaces, dashes, underscores, dots and commas). It makes a fresh QKJ4 with JoinProtocol.FILE_WINDOW (seven days), derives K (PBKDF2-HMAC-SHA-256, 310,000 iterations, 256-bit, salt SHA-256("Enigma/join-phrase/v1" || request)), stores the request in Vault.joiningRequest and K in Vault.joiningKey, and offers **Share** (FileProvider `enigma-join-request.enigma`, application/octet-stream) or **Save file**.
-2. A: opening the file from another app (ACTION_VIEW/SEND, handled after unlock; receiveFile routes files that start with `EJP1:`) or through **By Signal or file: open their request** asks which owned group (if more than one) and for the passphrase, verifies the tag with MessageDigest.isEqual, shows the device name and fingerprint, and on **Invite** runs JoiningFlow.invite unchanged, then tags QKG4 with the label "invitation" and shares `enigma-invitation.enigma`.
-3. B: opening the invitation verifies the tag with the stored K, then JoinProtocol.accept (unchanged checks), shows the owner fingerprint and member count, and commits on **Join**; commitJoin clears joiningRequest and joiningKey and records the request ID as used.
-4. B's first verified message marks B Joined on A and cancels the cached grant. There is no confirmation file. Nearby joining is unchanged (five minutes, check codes, QKA4 over the local link).
+**CPace (class CPace).** The CPACE-X25519-SHA512 suite of draft-irtf-cfrg-cpace-21 with the initiator/responder transcript. generator(PRS, CI, sid) hashes lv_cat("CPace255", PRS, zero padding to one SHA-512 block, CI, sid) with SHA-512, takes 32 bytes, clears bit 255 and maps the result to a curve25519 u-coordinate with Elligator2 (RFC 9380, Z = 2; BigInteger arithmetic, not constant-time). scalarMult is Bouncy Castle's X25519 on that point, refusing an all-zero result (low-order input). sessionKey is ISK = SHA-512(lv_cat("CPace255_ISK", sid, K) || lv_cat(Ya, ADa) || lv_cat(Yb, ADb)). CPaceTest checks all of these against the draft's appendix B.1 vectors.
+
+**Enigma's use of it (class JoinPhrase).** PRS is the normalised passphrase in UTF-8; CI is "Enigma/join-pake/v1"; sid is SHA-256("Enigma/join-pake/v1" || 0 || QKJ4 text), so the exchange is bound to the exact signed request; ADa is "request" and ADb is "invitation". The outer key is HKDF-SHA-256(ISK, salt sid, info "Enigma/join-pake/v1/invitation"). The outer layer is AES-256-GCM with a fresh 12-byte nonce and AAD "EJP2:I" || sid || Ya || Yb, over the decoded QKG4 packet. The invitation body starts with the first 16 bytes of sid (public), so an invitation for another request is recognised before any key is tried. There is no separate key-confirmation message: opening the outer layer confirms the key.
+
+1. B: **Join group → By Signal or file: make my request** asks how long the request should last (1 hour, 1 day, 7 days highlighted, 30 days), then for the passphrase (JoinPhrase.requireStrong: at least 4 words and 16 characters after normalisation, which lower-cases and folds spaces, dashes, underscores, dots and commas). It makes a fresh QKJ4 with that lifetime, runs JoinPhrase.request, stores the request in Vault.joiningRequest and ya || Ya in Vault.joiningKey (the passphrase is not stored), and offers **Share** (FileProvider `enigma-join-request.enigma`, application/octet-stream) or **Save file**.
+2. A: opening the file from another app (ACTION_VIEW/SEND, handled after unlock; receiveFile routes files that start with `EJP2:` or `EJP1:`) or through **By Signal or file: open their request** asks which owned group (if more than one), verifies the QKJ4 signature and lifetime, and shows the device name and fingerprint with the passphrase box. The owner's phone cannot check the passphrase at this point. On **Invite**, JoinPhrase.claim records SHA-256("Enigma/join-phrase-used/v1" || 0 || passphrase) → request ID in Vault.joinPhrasesUsed (at most 1,000) and refuses a passphrase already recorded for a different request; the same request may be invited again (re-send). JoiningFlow.invite then runs unchanged, JoinPhrase.invitation wraps the QKG4, and the file is shared as `enigma-invitation.enigma`. If JoiningFlow.invite refuses, the passphrase record is removed again.
+3. B: opening the invitation checks the request tag, opens the outer layer with the stored ya, then runs JoinProtocol.accept (unchanged checks), shows the owner fingerprint and member count, and commits on **Join**; commitJoin clears joiningRequest and joiningKey and records the request ID as used. If the outer layer does not open (JoinPhrase.WrongPhrase: different passphrases or a changed file), the request ID is recorded as used and joiningRequest and joiningKey are cleared before the error is shown, so nothing else can be tried against that request. A damaged file, a low-order Yb or an invitation for another request is refused without cancelling.
+4. B's first verified message marks B Joined on A and cancels the cached grant. There is no confirmation file. Nearby joining is unchanged (five minutes, check codes, QKA4 over the local link); starting a nearby request clears a waiting file request's stored ya.
+
+The app marks this method as less secure than nearby joining: one short sentence under the two By Signal or file buttons, a small note under the passphrase box that points to SECURITY.md, and the guide's "Joining from a distance" section. Limits are in SECURITY.md, "Remote joining by file".
 
 ### Group membership and roster updates
 
@@ -234,6 +242,7 @@ Limits that remain:
 15. **Chat 2.0** (29 November 2026, owner request): conversations work like a messenger. Each group has a group chat to everyone, separate from direct (one person) and small chats (chosen people), so one-to-one and one-to-many never mix. @mentions are signed inside the message and shown with each reader's own names. The same conversation works whichever way a message travels (Signal, email, any app, text, later the relay), with one thread and no duplicates. The message format changes to ENG6, so every member needs 2.0.0 (prototype; no compatibility with 1.x packages). Status shows only what Enigma knows: how a message was handed over. Delivered and read ticks wait for the relay. Sharing still locks Enigma (2.0.1: after a two-minute allowance, with a "Did it send?" check on return).
 17. **Open relay, no owner** (5 December 2026, owner decision): "the relay should act as an encrypted standpoint that anyone who sets up the relay server can join". Anyone with the relay's join link may use it; there is no claim, owner key, group list or access list on the relay (the 29 November design had them). It must not be less secure than Signal: send connections are anonymous, packages are padded, only a mailbox's own phone can collect from it, and every package is end-to-end encrypted and signed as before. Members tell their groups which relay they use; chats where everyone is on the relay send by relay by default, replies go back the way a message came, and every incoming message says how it arrived.
 16. **Route choice and one relay setting** (29 November 2026, owner request after testing 2.0.0): the remembered route was hard to change and Back from Signal landed on the lock screen with the message already shown as sent. 2.0.1 adds the Send by button, a default way to send, the handover allowance and the "Did it send?" check. The relay is a single Device setting used for all groups, not set per group; R2 will offer it to the groups this phone owns.
+18. **CPace for remote joining** (10 December 2026, owner request after a review of the joining design for a planned white paper): the EJP1 passphrase tag could be guessed offline from a copied request file. The owner chose a password-authenticated key exchange (CPace) in the same two files, one try, a lifetime the joiner chooses, and a plain statement in the app that this method is less secure than nearby joining. No fingerprint read-back was added; people can compare fingerprints themselves. The owner set aside the photographed-QR scenario for nearby joining; it is recorded in SECURITY.md as an untested limit.
 14. **Optional self-hosted relay** (29 November 2026, owner request; first design, partly superseded by decision 17 and built in 2.1.0): groups that want delivery without Signal may run their own relay on a Pi, computer, server or spare phone. It is a transport only: it forwards the unchanged ENG6 packages, holds them only until collected (default 7 days, memory only by default), never takes part in joining, and does not replace manual sharing. Multiple relays per group for redundancy; signed Delivered and optional Read receipts; check-in chosen per person (only when open, a fixed interval, or instant through UnifiedPush). Firebase push rejected because every relay would need the developer's Firebase key or a central gateway. See "Relay transport" and the 29 November design after it.
 
 ## Verification and future work
@@ -556,6 +565,7 @@ Each stage updates this document, SECURITY.md, TESTING.md and VERIFICATION.txt i
 
 ## Change log
 
+- 2.5.0 / 10 December 2026: remote joining by file uses a CPace exchange (EJP2) instead of the EJP1 passphrase tag: no offline guessing from the files, one try (one request per passphrase on the owner's phone; the first invitation that fails to open cancels the joiner's request), request lifetime chosen by the joiner (1 hour, 1 day, 7 days, 30 days), and a "less secure than Nearby" note in the Join group and Invite menus, under the passphrase box and in the guide. New CPace class; JoinPhrase rewritten; Vault.joinPhrasesUsed added; EJP1 files refused. 101 app JVM tests (new CPaceTest against the draft's vectors; JoinPhraseTest rewritten); ScreenshotTest drives the new screens on the emulator.
 - 2.4.0 / 5 December 2026: take a photo in the chat (📷 beside +) and a simpler New chat screen (one list: tap a group, or tick people). 91 app JVM tests; ScreenshotTest covers both; the camera was also driven by hand on the emulator.
 
 - 2.3.1 / 5 December 2026: the app is named "Enigma" on the phone (was "Enigma (test)"). Package ID unchanged (app.quietkey.debug), so it installs over earlier builds and keeps data.

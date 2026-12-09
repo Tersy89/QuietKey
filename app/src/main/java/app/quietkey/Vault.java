@@ -36,8 +36,10 @@ public final class Vault implements AutoCloseable {
     public boolean setupCompleted;
     public long setupCapturedAt;
     public String joiningRequest="";
-    /** Passphrase key for a remote (file) joining request, so the owner's invitation can be checked days later. */
+    /** 2.5.0: this phone's CPace scalar and public value for a remote (file) joining request, so the owner's invitation can be opened days later. No passphrase is kept. */
     public String joiningKey="";
+    /** 2.5.0, owner: each remote-joining passphrase admits one request (hash of the passphrase → request ID). */
+    public final LinkedHashMap<String,String> joinPhrasesUsed=new LinkedHashMap<>();
     public final HashSet<String> pairingUsed=new HashSet<>();
     public final LinkedHashMap<String,String> pendingInvites=new LinkedHashMap<>();
     public final LinkedHashMap<String,JoiningFlow.Invitation> invitationCache=new LinkedHashMap<>();
@@ -76,7 +78,7 @@ public final class Vault implements AutoCloseable {
     /** 0.6.0 → 0.7.0: after explicit confirmation, replace the RSA-era groups and history with a fresh start. */
     public synchronized void startFresh() { live(); legacy=false; legacyRoot=null; for(Protocol.Group g:groups)Arrays.fill(g.seed,(byte)0); groups.clear(); history.clear(); routes.clear(); defaultRoute=""; relay=""; relay2=""; relayPeers.clear(); relayTold.clear(); joiningRequest=""; joiningKey=""; pendingInvites.clear(); invitationCache.clear(); personalGroupId=null; setupCompleted=false; setupCapturedAt=0; if(identity!=null)identity.destroy(); identity=null; pools.destroy(); pools=new KeyPools(); }
     public synchronized byte[] copyMaster(){live();if(master==null)throw new IllegalStateException("Set an app password first");return master.clone();}
-    @Override public synchronized void close(){closed=true;if(master!=null)Arrays.fill(master,(byte)0);master=null;for(Protocol.Group g:groups)Arrays.fill(g.seed,(byte)0);groups.clear();history.clear();routes.clear();defaultRoute="";relay="";relay2="";relayPeers.clear();relayTold.clear();joiningRequest="";joiningKey="";pendingInvites.clear();invitationCache.clear();pairingUsed.clear();if(identity!=null)identity.destroy();identity=null;pools.destroy();legacyRoot=null;}
+    @Override public synchronized void close(){closed=true;if(master!=null)Arrays.fill(master,(byte)0);master=null;for(Protocol.Group g:groups)Arrays.fill(g.seed,(byte)0);groups.clear();history.clear();routes.clear();defaultRoute="";relay="";relay2="";relayPeers.clear();relayTold.clear();joiningRequest="";joiningKey="";joinPhrasesUsed.clear();pendingInvites.clear();invitationCache.clear();pairingUsed.clear();if(identity!=null)identity.destroy();identity=null;pools.destroy();legacyRoot=null;}
     private SecretKey storageKey() throws Exception { return (SecretKey) ks.getKey(STORAGE, null); }
     private void load() throws Exception {
         byte[] bytes = file.readFully();
@@ -98,6 +100,7 @@ public final class Vault implements AutoCloseable {
         setupCapturedAt=root.optLong("setupCapturedAt",0);
         joiningRequest=root.optString("joiningRequest","");joiningKey=root.optString("joiningKey","");
         JSONArray used=root.optJSONArray("pairingUsed");if(used!=null){if(used.length()>10000)throw new SecurityException("Joining history full");for(int i=0;i<used.length();i++)pairingUsed.add(used.getString(i));}
+        JSONObject phrases=root.optJSONObject("joinPhrasesUsed");if(phrases!=null){if(phrases.length()>JoinPhrase.MAX_USED)throw new SecurityException("Joining history full");Iterator<String> it=phrases.keys();while(it.hasNext()){String tag=it.next();joinPhrasesUsed.put(tag,phrases.getString(tag));}}
         JSONObject pending=root.optJSONObject("pendingInvites");if(pending!=null){if(pending.length()>10000)throw new SecurityException("Too many invitations");Iterator<String> it=pending.keys();while(it.hasNext()){String id=it.next();pendingInvites.put(id,pending.getString(id));}}
         JSONObject invitations=root.optJSONObject("invitationCache");
         if(invitations!=null){if(invitations.length()>JoiningFlow.MAX_PENDING)throw new SecurityException("Too many saved invitations");Iterator<String> ids=invitations.keys();while(ids.hasNext()){String id=ids.next();JSONObject item=invitations.getJSONObject(id);String request=item.getString("request"),packet=item.getString("packet");if(request.length()>JoinProtocol.MAX_REQUEST||packet.length()>JoinProtocol.MAX_INVITATION)throw new SecurityException("Invalid saved invitation");invitationCache.put(id,new JoiningFlow.Invitation(request,item.getString("group"),item.getString("member"),packet,item.getLong("expires"),item.getLong("revision")));}}
@@ -154,7 +157,7 @@ public final class Vault implements AutoCloseable {
         root.put("personalGroupId",personalGroupId); root.put("setupCapturedAt",setupCapturedAt);
         if(invitationCache.size()>JoiningFlow.MAX_PENDING)throw new SecurityException("Too many saved invitations");
         JSONObject invitations=new JSONObject();for(Map.Entry<String,JoiningFlow.Invitation> entry:invitationCache.entrySet()){JoiningFlow.Invitation item=entry.getValue();JSONObject value=new JSONObject();value.put("request",item.request);value.put("group",item.group);value.put("member",item.member);value.put("packet",item.packet);value.put("expires",item.expires);value.put("revision",item.revision);invitations.put(entry.getKey(),value);}root.put("invitationCache",invitations);
-        root.put("joiningRequest",joiningRequest);root.put("joiningKey",joiningKey);root.put("pairingUsed",new JSONArray(new ArrayList<>(pairingUsed)));root.put("pendingInvites",new JSONObject(pendingInvites));
+        root.put("joiningRequest",joiningRequest);root.put("joiningKey",joiningKey);root.put("pairingUsed",new JSONArray(new ArrayList<>(pairingUsed)));root.put("joinPhrasesUsed",new JSONObject(joinPhrasesUsed));root.put("pendingInvites",new JSONObject(pendingInvites));
         JSONArray messages=new JSONArray();for(MessageRecord message:history)messages.put(message.json());root.put("history",messages);
         root.put("routes",new JSONObject(routes));root.put("defaultRoute",defaultRoute);root.put("relay",relay);root.put("relay2",relay2);root.put("relayPeers",new JSONObject(relayPeers));JSONArray told=new JSONArray();for(String t:relayTold)told.put(t);root.put("relayTold",told);
         write(root);

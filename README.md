@@ -4,14 +4,14 @@ Enigma is an Android app that gives you and the people you trust **your own encr
 
 You write the message in Enigma, and it becomes a small encrypted `.enigma` file (or a block of encrypted text) that only the people you chose can open. Send it however you like. On their phone they tap the file, choose Enigma, and read it there.
 
-**Version 2.4.0: your own relay server, with a backup and sharing from your phone.** [Download](#download) · [Release notes](RELEASE_NOTES.md) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) · [How the security works](#how-the-security-works)
+**Version 2.5.0: safer joining from a distance.** [Download](#download) · [Release notes](RELEASE_NOTES.md) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) · [How the security works](#how-the-security-works)
 
 - **Your keys, made on your phone.** Each phone makes its own keys, mixing the system's secure randomness with live camera and motion-sensor input. No account, no server, no phone number.
 - **Two families of cryptography at once.** Every key agreement is X25519 **plus** ML-KEM-768 (post-quantum), and every signature is Ed25519 **plus** ML-DSA-65. An attacker would have to break both families.
 - **A fresh key for every message.** Each message uses a one-time key whose private half is deleted once the message is opened, so a copy someone captured in transit can't be opened later, even with your phone (forward secrecy). Enigma's own history of messages you opened or sent is a different matter: it stays readable to whoever unlocks the phone. See [what forward secrecy covers](SECURITY.md#forward-secrecy-what-it-covers).
 - **Works over any channel.** Enigma doesn't send anything itself. The messenger or email only ever carries ciphertext.
 - **Chats like a messenger.** Each group has a group chat for everyone, kept apart from direct chats (one person) and small chats (people you pick). Type @ to mention someone. One thread per chat whichever way a message travels: Signal, email, any app or pasted text. Every recipient and mention is signed into the message, so a message can't be re-addressed or moved to another chat.
-- **Join in person or from a distance.** Together, people join by scanning a QR code or tapping phones (NFC); keys travel over a short-lived private Wi-Fi link with an extra layer of encryption and a six-digit check code. Apart, they swap two small files over Signal (or any app), protected by a passphrase they agreed by voice.
+- **Join in person or from a distance.** Together, people join by scanning a QR code or tapping phones (NFC); keys travel over a short-lived private Wi-Fi link with an extra layer of encryption and a six-digit check code. Apart, they swap two small files over Signal (or any app), protected by a passphrase they agreed by voice; this is less secure than joining in person.
 - **Two-step unlock with a self-destruct.** Passphrase or fingerprint, then a 4-digit PIN typed on Enigma's own number pad. Five wrong PINs, or a panic PIN you choose (9999 until you change it), erase Enigma's keys and data.
 - **Read inside the app.** Received photos and text open inside Enigma. Nothing readable is saved to the phone unless you choose **Save to device**, which asks for your passphrase. Enigma locks whenever you leave it and blocks screenshots.
 
@@ -31,7 +31,7 @@ You write the message in Enigma, and it becomes a small encrypted `.enigma` file
 
 ## Download
 
-**[Download Enigma.apk (2.4.0) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
+**[Download Enigma.apk (2.5.0) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
 
 **Your own relay server (optional):** [download enigma-relay.jar](https://github.com/Tersy89/QuietKey/blob/main/enigma-relay.jar) (**Download raw**) and follow [Run your own relay](#run-your-own-relay) below.
 
@@ -60,7 +60,7 @@ The **[user guide](https://htmlpreview.github.io/?https://github.com/Tersy89/Qui
 |---|---|
 | **Unlock** | Passphrase or fingerprint, then a 4-digit PIN that is part of the vault key. 5 wrong PINs or the panic PIN erase everything. |
 | **Vault** | Identity keys, key pools, group secrets and opened history are encrypted with AES-256-GCM under the vault master key. |
-| **Joining** | In person: QR code or NFC tap with matching check codes. From a distance: files tagged with a passphrase agreed by voice. Either way the invitation is owner-signed and encrypted only to the joining phone. |
+| **Joining** | In person: QR code or NFC tap with matching check codes. From a distance: two files joined by a passphrase exchange (CPace) with one try; less secure than in person. Either way the invitation is owner-signed and encrypted only to the joining phone. |
 | **Group secret** | A 32-byte secret shared only by members and mixed into every message key. |
 | **Per-recipient message key** | A one-time key, used once and deleted: X25519 + ML-KEM-768, signed with Ed25519 + ML-DSA-65. |
 
@@ -89,12 +89,12 @@ The code works once and expires after five minutes. Only show it to the person j
 
 ### Joining from a distance (Signal or any file transfer)
 
-1. **Agree a passphrase** of at least four words on a call or in person, for example *orange tiger harbour nine*. Never send it in the same chat as the files.
-2. Joining person: **Groups → Join group → By Signal or file: make my request**, type the passphrase, tap **Share** and send the file to the owner (Signal, email, a USB stick, anything).
-3. Owner: tap the file in Signal to open it in Enigma (or **Invite new recipient → By Signal or file: open their request**), type the passphrase, check the name and tap **Invite**, then **Share** the invitation back.
+1. **Agree a passphrase** of at least four words on a call or in person, for example *orange tiger harbour nine*. Never send it in the same chat as the files, and use each passphrase once.
+2. Joining person: **Groups → Join group → By Signal or file: make my request**, choose how long the request lasts (1 hour to 30 days), type the passphrase, tap **Share** and send the file to the owner (Signal, email, a USB stick, anything).
+3. Owner: tap the file in Signal to open it in Enigma (or **Invite new recipient → By Signal or file: open their request**), check the name, type the passphrase and tap **Invite**, then **Share** the invitation back.
 4. Joining person: tap the invitation to open it in Enigma and tap **Join**. Then send the owner a message: when it arrives, the owner sees them as **Joined**.
 
-The request holds only public keys and a device name, and the invitation is encrypted so only the joining phone can open it, so Signal (or any route) is fine for both. The passphrase stops someone swapping a file: each file carries a tag that can only be made with it. A request lasts seven days and works once.
+This is less secure than joining in person, because it relies on the passphrase. The request holds only public keys and a device name, and the invitation is encrypted so only the joining phone can open it, so Signal (or any route) is fine for both. The passphrase runs a key exchange (CPace) across the two files: the files give nothing to test a guess against, and someone who swaps a file gets one guess. The invitation opens only if both passphrases match. If it does not open, the request is cancelled: agree a new passphrase and start again, and the owner removes the old invitation in Manage members. A request works once.
 
 Private identity keys never leave the phone. Names and self-signed keys alone do not prove a real-world identity; pair with the known person's device and compare check codes, or agree the passphrase with them by voice.
 

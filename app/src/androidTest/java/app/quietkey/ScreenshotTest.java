@@ -61,6 +61,35 @@ public final class ScreenshotTest {
             click(s,"Device");click(s,"Relay server: not set");waitFor(s,"Scan the relay's QR code");shot(s,"13-relay");
             click(s,"Groups");waitFor(s,"Create a group");shot(s,"08-groups");
             click(s,"Join group");Thread.sleep(500);shot(s,"09-join");
+            // 2.5.0 joining by file: lifetime choice, the less-secure note, one try, then a join that works. "Riley" owns a group elsewhere and answers this phone's requests.
+            Demo riley=new Demo();Protocol.Group far=JoinProtocol.create("Far friends","Riley",riley.id,riley.pools,ENTROPY);
+            java.util.Set<String> used=new java.util.HashSet<>();java.util.Map<String,String> pend=new java.util.HashMap<>();java.util.Map<String,JoiningFlow.Invitation> cache=new java.util.HashMap<>();
+            String phrase="orange tiger harbour nine";
+            for(int round=0;round<2;round++){
+                if(round>0){click(s,"Join group");Thread.sleep(500);}
+                clickDialog(s,"By Signal or file: make my request");waitFor(s,"How long should your request last?");clickDialog(s,"7 days");waitFor(s,"Join by Signal or file");
+                waitDialog(s,"Less secure than Nearby joining");typeInDialog(s,phrase);clickDialog(s,"Continue");waitFor(s,"Request ready");waitDialog(s,"The request lasts 7 days and works once");dismiss(s);
+                String[] state=new String[2];s.onActivity(a->{Vault v=vault(a);state[0]=v.joiningRequest;state[1]=v.joiningKey;});
+                String file=JoinPhrase.PREFIX+"R."+Protocol.b64(java.util.Arrays.copyOfRange(Protocol.un64(state[1]),32,64))+"."+state[0];
+                String grant=JoiningFlow.invite(far,state[0],riley.id,riley.pools,ENTROPY,used,pend,cache);
+                if(round==0){
+                    // The owner typed a different passphrase: the invitation does not open and the request is cancelled, so the right invitation no longer helps.
+                    openJoin(s,JoinPhrase.invitation("orange tiger harbour ten",file,grant,ENTROPY));waitDialog(s,"this request is now cancelled");
+                    s.onActivity(a->{Vault v=vault(a);assertTrue("request cancelled after one failed try",v.joiningRequest.isEmpty()&&v.joiningKey.isEmpty());});dismiss(s);
+                    openJoin(s,JoinPhrase.invitation(phrase,file,grant,ENTROPY));waitDialog(s,"no request waiting");dismiss(s);
+                }else{
+                    openJoin(s,JoinPhrase.invitation(phrase,file,grant,ENTROPY));waitFor(s,"Join Far friends?");waitDialog(s,"opened with your passphrase");clickDialog(s,"Join");waitFor(s,"Joined Far friends");dismiss(s);
+                    s.onActivity(a->{boolean joined=false;for(Protocol.Group g:vault(a).groups)if(g.id.equals(far.id))joined=true;assertTrue("joined by file",joined);});
+                }
+            }
+            // Owner side: a request from "Casey"; the owner picks the group and types the passphrase. The same passphrase is then refused for "Drew".
+            Demo casey=new Demo(),drew=new Demo();String agreed="purple tiger harbour nine";
+            openJoin(s,JoinPhrase.request(agreed,JoinProtocol.request(casey.id,casey.pools,ENTROPY,"Casey",JoinProtocol.FILE_WINDOWS[0]),ENTROPY)[0]);
+            waitFor(s,"Invite to which group?");clickDialog(s,"Family");waitFor(s,"Invite Casey to Family?");waitDialog(s,"Less secure than Nearby joining");typeInDialog(s,agreed);clickDialog(s,"Invite");waitFor(s,"Invitation ready");dismiss(s);
+            s.onActivity(a->{boolean invited=false;for(Protocol.Group g:vault(a).groups)if(g.name.equals("Family")&&"Invited".equals(g.memberStatus.get(casey.fp)))invited=true;assertTrue("Casey invited",invited);});
+            openJoin(s,JoinPhrase.request(agreed,JoinProtocol.request(drew.id,drew.pools,ENTROPY,"Drew",JoinProtocol.FILE_WINDOW),ENTROPY)[0]);
+            waitFor(s,"Invite to which group?");clickDialog(s,"Family");waitFor(s,"Invite Drew to Family?");typeInDialog(s,agreed);clickDialog(s,"Invite");waitDialog(s,"already used for another request");dismiss(s);
+            s.onActivity(a->{for(Protocol.Group g:vault(a).groups)assertFalse("Drew not invited",g.members.containsKey(drew.fp));});
         }
     }
 
@@ -173,6 +202,15 @@ public final class ScreenshotTest {
     private static TextView startsWith(View v,String text){if(v instanceof TextView&&((TextView)v).getText().toString().startsWith(text))return (TextView)v;if(v instanceof android.view.ViewGroup){android.view.ViewGroup g=(android.view.ViewGroup)v;for(int i=0;i<g.getChildCount();i++){TextView f=startsWith(g.getChildAt(i),text);if(f!=null)return f;}}return null;}
     private static void waitStarts(ActivityScenario<MainActivity> s,String text)throws Exception{long until=System.currentTimeMillis()+30000;while(System.currentTimeMillis()<until){java.util.concurrent.atomic.AtomicBoolean ok=new java.util.concurrent.atomic.AtomicBoolean();s.onActivity(a->ok.set(startsWith(a.getWindow().getDecorView(),text)!=null));if(ok.get())return;Thread.sleep(200);}fail("Screen did not show "+text);}
     private static void click(ActivityScenario<MainActivity> s,String text){s.onActivity(a->{TextView v=find(a.getWindow().getDecorView(),text);if(v==null){try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("transientDialog");f.setAccessible(true);android.app.Dialog d=(android.app.Dialog)f.get(a);if(d!=null)v=find(d.getWindow().getDecorView(),text);}catch(Exception e){throw new AssertionError(e);}}assertNotNull(text,v);assertTrue(text,v.performClick());});}
+    private static android.app.Dialog dialog(MainActivity a){try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("transientDialog");f.setAccessible(true);return (android.app.Dialog)f.get(a);}catch(Exception e){throw new AssertionError(e);}}
+    private static Vault vault(MainActivity a){try{java.lang.reflect.Field f=MainActivity.class.getDeclaredField("vault");f.setAccessible(true);return (Vault)f.get(a);}catch(Exception e){throw new AssertionError(e);}}
+    private static TextView containing(View v,String text){if(v instanceof TextView&&((TextView)v).getText().toString().contains(text))return (TextView)v;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){TextView f=containing(g.getChildAt(i),text);if(f!=null)return f;}}return null;}
+    /** Waits for an open dialog whose text contains this. */
+    private static void waitDialog(ActivityScenario<MainActivity> s,String text)throws Exception{long until=System.currentTimeMillis()+30000;while(System.currentTimeMillis()<until){AtomicBoolean ok=new AtomicBoolean();s.onActivity(a->{android.app.Dialog d=dialog(a);ok.set(d!=null&&d.isShowing()&&containing(d.getWindow().getDecorView(),text)!=null);});if(ok.get())return;Thread.sleep(200);}fail("No dialog showed "+text);}
+    /** Clicks inside the open dialog only, so a same-named item on the page behind is not hit. */
+    private static void clickDialog(ActivityScenario<MainActivity> s,String text){s.onActivity(a->{android.app.Dialog d=dialog(a);assertNotNull(text,d);TextView v=find(d.getWindow().getDecorView(),text);assertNotNull(text,v);assertTrue(text,v.performClick());});}
+    private static void typeInDialog(ActivityScenario<MainActivity> s,String text){s.onActivity(a->{EditText e=editor(dialog(a).getWindow().getDecorView());assertNotNull(e);e.setText(text);});}
+    private static void openJoin(ActivityScenario<MainActivity> s,String packet)throws Exception{s.onActivity(a->{try{java.lang.reflect.Method m=MainActivity.class.getDeclaredMethod("openJoinFile",String.class);m.setAccessible(true);m.invoke(a,packet);}catch(Exception e){throw new AssertionError(e);}});Thread.sleep(300);}
     private static View findDescription(View view,String description){
         CharSequence d=view.getContentDescription();if(d!=null&&description.contentEquals(d))return view;
         if(view instanceof ViewGroup){ViewGroup g=(ViewGroup)view;for(int i=0;i<g.getChildCount();i++){View f=findDescription(g.getChildAt(i),description);if(f!=null)return f;}}return null;
