@@ -165,6 +165,27 @@ What it does not give:
 
 Files are shared through Android's share sheet as `.enigma` files and open from Signal or any app (after unlock). The first verified message from the new member marks them Joined and clears the cached invitation; there is no confirmation file.
 
+### How the joining methods compare, including against a quantum computer
+
+This section is an analysis from reading the design and code in December 2026. It is not a proof and has not been reviewed by anyone else.
+
+Any public-key system has two separate jobs: keeping the key secret in transit, and knowing whose key you are holding. The table takes them in turn. "Recorded and broken later" means an attacker stores the traffic today and attacks it once a large quantum computer exists.
+
+| Method | Secrecy of the group secret rests on | Recorded and broken later? | Knowing who you joined rests on |
+|---|---|---|---|
+| Classical public-key exchange alone (RSA, or X25519 by itself) | Factoring or discrete logarithms | Yes | Signatures a quantum computer could forge, plus some way of checking the keys |
+| Hybrid public-key exchange (X25519 + ML-KEM-768) | Both families failing; in practice the lattice problem behind ML-KEM | No, while ML-KEM holds | Some way of checking the keys |
+| Enigma nearby joining, QR not seen by anyone else | AES-256-GCM and HKDF-SHA-256 under the one-time key in the QR, then the hybrid encryption inside | No | Being in the room, the owner fingerprint in the QR and the check code |
+| Enigma remote joining by file (CPace, 2.5.0) | The hybrid encryption of the invitation | No, while ML-KEM holds | The passphrase, with one guess for someone who swaps a file |
+
+- **Nearby joining is the strongest of these in theory.** With the QR unobserved, the invitation crosses the local link inside AES-256-GCM keyed from 32 random bytes that only the two phones hold. A quantum computer weakens AES-256 to roughly the strength of a 128-bit key, which is still out of reach. The group secret would stay secret even if X25519 and ML-KEM were both broken. This is not the unconditional secrecy of a one-time pad: it assumes AES and SHA-256 hold, which are the most conservative assumptions the app makes. The public-key encryption inside is a second layer, for the case where someone did see the QR.
+- **That strength carries into messages.** Each message's wrapping key is derived with the group secret as the HKDF salt (SealedProtocol), alongside the X25519 and ML-KEM results. Someone outside the group who could break all the public-key cryptography would still need the group secret to read a message.
+- **Remote joining is as strong as good hybrid public-key encryption, no stronger.** The group secret travels under X25519 and ML-KEM-768 only. ML-KEM is newer and less studied than AES. A group is as strong as its weakest join: one member who joined by file means the group secret has crossed an open channel under public-key encryption once.
+- **CPace itself is not post-quantum, and that matters less than it sounds.** It decides who can open the invitation's outer layer, and it can only be attacked while the join is happening: there is nothing to gain by recording the files and attacking the exchange later, because the invitation inside is still encrypted to the joiner. An attacker with a quantum computer who is tampering during the join needs one large computation per passphrase guess.
+- **Against a server-based messenger.** Signal and similar apps fetch keys from a server and trust them on first use unless people compare safety numbers. Enigma has no key server to hand out a substitute key. In exchange its joining is manual, and it lacks the Double Ratchet's recovery after a phone is compromised.
+
+What this comparison does not cover: a compromised or unlocked phone, a member who passes the group secret on, bugs in Enigma or its libraries, and the nearby check-code limit listed under "Limits that remain".
+
 ## Unlock, PIN and stored-data protection
 
 Opening Enigma takes two steps.
