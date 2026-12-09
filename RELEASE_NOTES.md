@@ -4,6 +4,14 @@ Downloads for the current version are at the root of `main`: [Enigma.apk](https:
 
 Enigma is a development prototype. It has not been independently audited.
 
+## 2.5.0 — safer joining from a distance (10 December 2026)
+
+- **Joining by Signal or file no longer lets anyone guess the passphrase from the files.** The two files now carry a key exchange (CPace) made from your passphrase. Someone who copies them has nothing to test a guess against, and someone who swaps one gets a single guess.
+- **One try.** A passphrase works for one request. If the invitation does not open, the request is cancelled: agree a new passphrase and start again.
+- **You choose how long a request lasts:** 1 hour, 1 day, 7 days or 30 days.
+- **The app says this method is less secure than Nearby joining**, in the Join group and Invite menus, under the passphrase box and in Device → How to use.
+- Both phones need 2.5.0 for joining by file; a file from an older version is refused with a note to update. Install over 2.4.0. Everything else is kept.
+
 ## 2.4.0 — take a photo, simpler New chat (5 December 2026)
 
 - **📷 in the chat:** take a photo with your camera and it's attached straight away. Enigma asks for the camera the first time. The plain picture is deleted once the message is encrypted (or if you remove it).

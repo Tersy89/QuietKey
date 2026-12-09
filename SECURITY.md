@@ -1,4 +1,4 @@
-# Enigma 2.4.0 security model
+# Enigma 2.5.0 security model
 
 Development prototype, not independently audited. Nothing here is a security audit. See SYSTEM_DESIGN.md for the implemented architecture and formats and VERIFICATION.txt for the tests actually executed. SECURITY_REVIEW.md records the historical 0.3 findings.
 
@@ -12,7 +12,7 @@ An illustrated version with diagrams is [docs/security.html](https://htmlpreview
 |---|---|---|
 | **Unlock** | Passphrase or fingerprint, then a 4-digit PIN on Enigma's own number pad. 5 wrong PINs or the panic PIN erase everything. | The phone at rest |
 | **Vault** | Identity keys, key pools, group secrets and opened history, AES-256-GCM encrypted under the vault master key. | The phone at rest |
-| **Joining** | In person: QR code or NFC tap with matching check codes. From a distance: files tagged with a passphrase agreed by voice. The invitation is owner-signed and encrypted only to the joining phone. | Who is trusted |
+| **Joining** | In person: QR code or NFC tap with matching check codes. From a distance: two files joined by a passphrase exchange (CPace), using a passphrase agreed by voice; less secure than in person. The invitation is owner-signed and encrypted only to the joining phone. | Who is trusted |
 | **Group secret** | A 32-byte secret shared only by members, mixed into every message key. Outsiders cannot derive any key. | Keeps outsiders out |
 | **Per-recipient message key** | One-time key, used once and deleted. X25519 + ML-KEM-768 together, signed with Ed25519 + ML-DSA-65. | Each message in transit |
 
@@ -20,7 +20,7 @@ An illustrated version with diagrams is [docs/security.html](https://htmlpreview
 
 | Key | Algorithms | Lifetime | Job | Size |
 |---|---|---|---|---|
-| **Identity** | Ed25519 + ML-DSA-65 signing, X25519 agreement | Until you start fresh | Proves who you are. Exchanged only by joining: in person (QR or NFC with check codes) or by passphrase-checked files. Fingerprint = SHA-256 of all three public keys. | 2,016 B public |
+| **Identity** | Ed25519 + ML-DSA-65 signing, X25519 agreement | Until you start fresh | Proves who you are. Exchanged only by joining: in person (QR or NFC with check codes) or by files protected by a passphrase exchange. Fingerprint = SHA-256 of all three public keys. | 2,016 B public |
 | **One-time keys** | X25519 + ML-KEM-768 | One message | Each message to you uses one; its private half is deleted after the message is opened. 100 held per contact. | 1,312 B each |
 | **Backup key** | X25519 + ML-KEM-768 | Replaced every 30 days, kept 365 more | Used only when a sender has run out of your one-time keys ("Reduced protection"). | 1,312 B |
 | **Owner reserve** | X25519 + ML-KEM-768 | Until a new member joins | 20 public one-time keys each member gives the owner, so later members can message you at full protection from the first message. | 20 x 1,312 B |
@@ -38,10 +38,9 @@ Signatures carry both halves: 64 bytes of Ed25519 followed by 3,309 bytes of ML-
 | Finds a flaw in ML-KEM or ML-DSA | Still protected | X25519 and Ed25519 still stand. The new algorithms are young, which is why they are paired. |
 | Group member who was not a recipient | Nothing readable | Has the group secret but not the recipients' one-time keys. |
 | Photographs the joining QR code | Nothing readable | The QR key only protects the local link; the invitation is encrypted to the joining phone, and the check codes would not match. |
-| Reads the joining files in Signal | Nothing readable | The request is public keys only; the invitation is encrypted to the joining phone. Swapping either file fails the passphrase tag. |
-| Copies a request file and guesses the passphrase | Hard, and time-limited | Each guess costs 310,000 rounds of PBKDF2-SHA-256 and a four-word phrase is required; the guess must succeed before the owner accepts the real request, which then works once. |
-| Steals a locked phone | Nothing readable | Needs passphrase or fingerprint, plus the PIN. |
-| Copies the app's files off the phone | Nothing readable | The vault needs both steps, and the unlock files are wrapped by a key that cannot leave the phone's security hardware. |
+| Reads the joining files in Signal | Nothing readable | The request is public keys and a random-looking passphrase value; the invitation is encrypted to the joining phone, inside a layer keyed by the passphrase exchange. |
+| Copies the joining files and guesses the passphrase at home | Nothing to test a guess against | The files carry CPace values, which do not show whether a guess is right. A quantum computer would need one large computation per guess, and the invitation's own encryption would still stand. |
+| Swaps a joining file while guessing the passphrase | One guess | A wrong guess gets an invitation that cannot be opened; the passphrase is then spent on the owner's phone and the joiner's request is cancelled. A right guess, or a leaked passphrase, lets them join in the friend's place or pose as the owner. |
 | Steals the phone later and breaks in | New messages only | Old messages' one-time keys are gone. Stored history and future messages are exposed, and the thief can pose as you until you start fresh and rejoin. |
 | A keyboard app records typing | Passphrase at risk | The PIN uses Enigma's own number pad; the passphrase and typed messages still go through the keyboard. |
 | Forces you to unlock | Your choice | Enter the panic PIN and Enigma erases itself. |
@@ -101,7 +100,7 @@ No protection is promised for plaintext on a compromised unlocked phone, a recip
 - Signatures: Ed25519 (64 bytes) followed by ML-DSA-65 (FIPS 204, 3,309 bytes). Both must verify. Backup and one-time keys carry an Ed25519 signature only, to keep key pools small, and only travel inside packets with a hybrid signature or inside the owner-signed roster.
 - Content: AES-256-GCM with fresh nonces and 128-bit tags. HKDF-SHA-256 for derivation. Bouncy Castle 1.86 supplies the primitives; no global provider is installed.
 - Randomness: Android SecureRandom is the foundation. Camera digests (at setup and group creation) and accelerometer and gyroscope readings (while unlocked) are mixed in with HKDF. They can only add unpredictability; they are not a measured entropy guarantee. The vault master key and the PIN salt use SecureRandom only.
-- Formats: ENG6 (messages, file `.enigma` or `ENG6:` text; 2.0.0 adds the signed everyone flag and mentions to ENG5, which 2.0.0 refuses with an update hint), QKJ4 / QKG4 / QKA4 (joining request, invitation, receipt), EJP1 (passphrase tag on remote joining files), QKB1 (the QR/NFC bootstrap), EJW1 (local joining frames), vault format 3. Big-endian numbers, Java modified UTF-8 strings, length-prefixed bounded blobs, strict versions and trailing-data checks.
+- Formats: ENG6 (messages, file `.enigma` or `ENG6:` text; 2.0.0 adds the signed everyone flag and mentions to ENG5, which 2.0.0 refuses with an update hint), QKJ4 / QKG4 / QKA4 (joining request, invitation, receipt), EJP2 (remote joining files: CPace values and the outer encryption of the invitation; 2.5.0 refuses EJP1 files with an update hint), QKB1 (the QR/NFC bootstrap), EJW1 (local joining frames), vault format 3. Big-endian numbers, Java modified UTF-8 strings, length-prefixed bounded blobs, strict versions and trailing-data checks.
 - Limits: 50 MiB content, up to 50 recipients and 30 devices per group. Outer message header 256 KiB, inner header 2 MiB, per-recipient entry 4,096 bytes. Join request 64,000, invitation 600,000, receipt 200,000 characters, roster 256 KiB. Whole message content is held in memory while sealing or opening (no chunked streaming yet).
 - Public fingerprints are the SHA-256 of all three public keys (2,016 bytes).
 
@@ -109,7 +108,7 @@ A file or text that cannot be parsed (older format, other keys, damaged) opens n
 
 ## Owner-managed joining and trust
 
-The joining phone makes a signed QKJ4 request: its public keys, name, a random 16-byte request ID, its backup key and 20 reserve public keys for the owner to hand to later members, with a signed lifetime of five minutes (nearby) or seven days (remote files). The owner confirms in person or by passphrase, then sends a QKG4 invitation: the group secret, settings, an owner-signed roster, and 100 one-time public keys for the joiner. The invitation is encrypted to the joining phone only, with X25519 (ephemeral and static) plus ML-KEM-768 to the joiner's backup key (info "Enigma/invite/v4"), and carries the owner's hybrid signature. The joiner verifies the request, owner, lifetime and roster before committing trust, then returns a signed QKA4 receipt with 100 one-time public keys for the owner (nearby only; with remote files the first verified message confirms joining). A receipt cannot add members.
+The joining phone makes a signed QKJ4 request: its public keys, name, a random 16-byte request ID, its backup key and 20 reserve public keys for the owner to hand to later members, with a signed lifetime of five minutes (nearby) or, for remote files, one hour, one day, seven days or 30 days as the joiner chooses. The owner confirms in person or by passphrase, then sends a QKG4 invitation: the group secret, settings, an owner-signed roster, and 100 one-time public keys for the joiner. The invitation is encrypted to the joining phone only, with X25519 (ephemeral and static) plus ML-KEM-768 to the joiner's backup key (info "Enigma/invite/v4"), and carries the owner's hybrid signature. The joiner verifies the request, owner, lifetime and roster before committing trust, then returns a signed QKA4 receipt with 100 one-time public keys for the owner (nearby only; with remote files the first verified message confirms joining). A receipt cannot add members.
 
 The first owner identity is authenticated by the physical pairing context. Nearby joining pins the owner fingerprint carried in the scanned QKB1 code; remote joining relies on a passphrase both people agreed by voice. Neither establishes a person's real-world identity or stops someone presenting an entirely different owner's code during first pairing. A photograph of a request is not proof of live presence, but the invitation can be decrypted only with the joiner's private keys and accepted only in that active request. An authorized or compromised member can redistribute the group secret; software cannot stop this.
 
@@ -125,7 +124,7 @@ During nearby joining the group secret is protected by three independent layers,
 2. **One-time transport key (KEK):** 32 random bytes made by the owner per invitation and carried only in the single QR/NFC tap. HKDF-SHA-256 derives the EJW1 frame key; every frame is AES-256-GCM with a fresh nonce and authenticated header. A spoofed hotspot or on-path device without the KEK cannot read or alter frames.
 3. **Recipient encryption (QKG4):** encrypted to the joining phone's own X25519 and ML-KEM keys and signed by the owner. Someone who photographed the QR and knows the KEK still cannot decrypt it, and cannot forge one, because the recipient refuses an invitation whose owner differs from the fingerprint in the scanned code.
 
-Remote joining by file omits layers 1 and 2 and relies on layer 3 plus the passphrase tag, so those files can travel over any medium.
+Remote joining by file has no layers 1 and 2. In their place the invitation is wrapped in a layer keyed by a passphrase exchange (CPace); layer 3 is unchanged inside it. The files can travel over any medium. This is less secure than nearby joining: it rests on the passphrase and on public-key cryptography, where nearby joining also has the one-time key that never leaves the room.
 
 ### Nearby joining: single QR or NFC tap, then Wi-Fi
 
@@ -139,11 +138,32 @@ EJW1 framing has magic, mode, packet type, strict per-direction sequence and bou
 
 Android needs Location (Android 8-12) or Nearby Wi-Fi devices (13+, flagged neverForLocation) permission to start the local-only hotspot. Enigma asks only when inviting and never reads location or scan results. IP addresses, timing and sizes remain visible on the local network.
 
-### Remote joining by file (1.1.0)
+### Remote joining by file
 
-For people who are not together. Both agree a passphrase by voice (at least four words and 16 letters; case, spaces and dashes are ignored). The joiner makes a signed QKJ4 request with a seven-day lifetime and derives K = PBKDF2-HMAC-SHA-256(passphrase, SHA-256("Enigma/join-phrase/v1" || request), 310,000 iterations, 256 bits). It shares `EJP1:` + HMAC-SHA-256(K, "Enigma/join-phrase/request" || 0 || request) + "." + request, and keeps K in the encrypted vault. The owner types the passphrase, derives the same K from the received request, and refuses the file unless the tag matches. The owner's invitation (QKG4, unchanged: encrypted to the joiner and owner-signed) is tagged the same way with the label "invitation"; the joiner refuses it unless the tag matches K. The labels stop a request tag being replayed as an invitation tag.
+For people who are not together. Less secure than nearby joining; the app says so where the method is chosen and where the passphrase is typed. First built in 1.1.0 with a passphrase tag; 2.5.0 replaced the tag with a password-authenticated key exchange, CPace (draft-irtf-cfrg-cpace-21, the X25519 and SHA-512 suite).
 
-The tag only authenticates; it adds no secrecy, which comes from QKG4. Its job is what the check code did: without it, someone who swapped the request would be invited in the friend's place, and someone who swapped the invitation would make the friend trust an impostor owner. An attacker who copies the request can guess passphrases offline, but must find it before the owner accepts the real request; each request ID works once. Files are shared through Android's share sheet as `.enigma` files and open from Signal or any app (after unlock). The first verified message from the new member marks them Joined and clears the cached invitation; there is no confirmation file.
+Both people agree a passphrase by voice (at least four words and 16 letters; case, spaces and dashes are ignored). The joiner chooses how long the request lasts (one hour, one day, seven days or 30 days) and makes a signed QKJ4 request.
+
+1. **Request file.** The joiner's phone turns the passphrase and the request into a secret curve point G (Elligator2 of SHA-512 over the passphrase, the label "Enigma/join-pake/v1" and SHA-256 of the request), picks a random number ya and sends `EJP2:R.` Ya `.` request, where Ya = X25519(ya, G). It keeps ya and Ya in the encrypted vault, not the passphrase.
+2. **Invitation file.** The owner types the passphrase and checks the name and fingerprint. The owner's phone derives the same G, picks yb, computes Yb = X25519(yb, G) and K = X25519(yb, Ya), and derives a key from K, both values and the request hash (SHA-512, then HKDF-SHA-256). The usual QKG4 invitation (encrypted to the joiner's keys and owner-signed) is encrypted again under that key with AES-256-GCM and sent as `EJP2:I.` Yb `.` ciphertext.
+3. **Opening.** The joiner's phone computes K = X25519(ya, Yb) and opens the outer layer, then verifies QKG4 exactly as in nearby joining.
+
+What this gives:
+
+- **No guessing from the files.** Ya and Yb look random whatever the passphrase is. Someone who copies both files has nothing to test a guess against. (The 1.1.0 tag could be tested as fast as PBKDF2 allowed.)
+- **One guess for someone who swaps a file.** To test a guess an attacker has to take part: replace the request with their own, or forge an invitation. Each attempt tests one passphrase.
+- **One try, enforced on both phones.** On the owner's phone a passphrase admits one request; typing it for a second request is refused, so the passphrase is spent even if the first request was an attacker's. On the joiner's phone the first invitation that fails to open cancels the request. Either way the two people agree a new passphrase and start again.
+- **Secrecy does not rest on the passphrase.** Inside the outer layer the invitation is still encrypted to the joining phone (X25519 and ML-KEM-768) and signed by the owner. Someone who knows the passphrase and copies both files still cannot read it. The passphrase exchange never replaces that encryption.
+
+What it does not give:
+
+- **It is as strong as the passphrase and the call it was agreed on.** Someone who learns the passphrase and can replace files in transit can join in the friend's place, or send the friend an invitation to a group of their own. A voice call shows who you are talking to; it does not show that nobody else heard. Reading the fingerprints on the two screens to each other on a call closes this, and is left to the people joining.
+- **The owner cannot see a wrong passphrase.** The owner's phone cannot tell whether the request was made with the same passphrase; a wrong one shows only when the joiner's phone fails to open the invitation. A request made without the passphrase therefore still appears in the group as Invited, with the name its maker chose, until the owner removes it in Manage members. That device never receives the group secret, so it cannot read or send group messages.
+- **A junk invitation cancels a waiting request.** Anyone who can get the joiner to open a made-up invitation for their current request uses up its one try. An invitation for a different request is recognised first and does not count.
+- **CPace is not post-quantum.** It rests on the same curve as X25519. This matters only to an attacker with a quantum computer who is tampering during the join, and costs them one large computation per passphrase guess. Recorded files stay protected by the ML-KEM half of the invitation's own encryption.
+- The Elligator2 step uses Java BigInteger arithmetic, which is not constant-time. It runs on the user's own phone on the passphrase they are typing.
+
+Files are shared through Android's share sheet as `.enigma` files and open from Signal or any app (after unlock). The first verified message from the new member marks them Joined and clears the cached invitation; there is no confirmation file.
 
 ## Unlock, PIN and stored-data protection
 
@@ -235,7 +255,9 @@ This was the first relay design. Since 2.1.0 the relay has no owner, claim or ac
 - Someone who controls the phone at root level and also has the passphrase or a fingerprint can bypass the wrong-PIN count: root can use (not extract) the Keystore key to read pin.qkp and then try all 10,000 PINs, each costing one Argon2id run. The PIN protects a phone that is handed over or taken while running the normal Android system.
 - Backup and one-time keys carry an Ed25519 signature only. A group owner who could also forge Ed25519 could swap another member's keys in a roster; that needs an insider and a broken Ed25519, and reading messages would still need X25519 or ML-KEM to fail as well.
 - AES-256-GCM is the only content cipher. It is not considered at risk from quantum computers, so no second symmetric layer was added.
-- Remote joining is only as strong as the passphrase and the channel it was agreed on. A short or guessable phrase, or one sent in the same chat as the files, lets someone who sees the files swap them.
+- Remote joining is less secure than nearby joining. Since 2.5.0 the files give nothing to test a passphrase guess against and a swapped file gets one guess, but a passphrase that leaks (for example one sent in the same chat as the files) still lets someone who can replace the files join in the friend's place. See [Remote joining by file](#remote-joining-by-file).
+- A group is as strong as its weakest join. A member who joined by file received the group secret under public-key encryption only.
+- Nearby joining's six-digit check code is derived from the one-time key in the QR. Someone who photographed the QR and could also intercept the local Wi-Fi link during the five minutes could in principle search for a request of their own with the same code. This comes from reading the code in December 2026; it has not been tested and is not fixed.
 - Physical vendor behaviour (hotspot start, network-request prompt, NFC card emulation) is a manual check, not emulator evidence.
 
 ## Primary references
@@ -243,6 +265,7 @@ This was the first relay design. Since 2.1.0 the relay has no owner, claim or ac
 - [Android Keystore](https://developer.android.com/privacy-and-security/keystore) and [cryptographic biometric authentication](https://developer.android.com/identity/sign-in/biometric-auth)
 - [Argon2, RFC 9106](https://www.rfc-editor.org/rfc/rfc9106.html) and [HKDF, RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)
 - [FIPS 203 (ML-KEM)](https://csrc.nist.gov/pubs/fips/203/final) and [FIPS 204 (ML-DSA)](https://csrc.nist.gov/pubs/fips/204/final)
+- [CPace, draft-irtf-cfrg-cpace-21](https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/) and [Elligator2 in RFC 9380](https://www.rfc-editor.org/rfc/rfc9380)
 - [Signal X3DH](https://signal.org/docs/specifications/x3dh/) and [PQXDH](https://signal.org/docs/specifications/pqxdh/)
 - [Android local-only hotspot](https://developer.android.com/reference/android/net/wifi/WifiManager), [Wi-Fi network request API](https://developer.android.com/develop/connectivity/wifi/wifi-bootstrap) and [host card emulation](https://developer.android.com/develop/connectivity/nfc/hce)
 - [Local network permissions](https://developer.android.com/privacy-and-security/local-network-permission)

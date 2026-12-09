@@ -511,20 +511,21 @@ public final class MainActivity extends FragmentActivity {
         if(g!=null){
             options.add(new String[]{"Nearby: scan or tap","They scan the QR code this phone shows, or hold their phone to the back of this one. Uses a private hotspot."});actions.add(()->withJoinPermission(()->startNearby(g,false)));
             options.add(new String[]{"Nearby on the same Wi-Fi","Use when both phones are already on the same private Wi-Fi."});actions.add(()->startNearby(g,true));
-            options.add(new String[]{"By Signal or file: open their request","For someone who is not here. They send a request file, for example in Signal; tapping it there opens it in Enigma too. You both type a passphrase you agreed by voice."});actions.add(()->manualImport("invite",g));
+            options.add(new String[]{"By Signal or file: open their request","For someone who is not here. They send a request file, for example in Signal; tapping it there opens it in Enigma too. You both type a passphrase you agreed by voice. Less secure than Nearby."});actions.add(()->manualImport("invite",g));
         }else{
             options.add(new String[]{"Nearby: scan or tap","The owner chooses Invite new recipient → Nearby: scan or tap and shows a QR code. Scan it, or hold the phones back to back."});actions.add(()->startNearby(null,false));
-            options.add(new String[]{"By Signal or file: make my request","For an owner who is not here. Agree a passphrase by voice, then send the request file, for example in Signal."});actions.add(this::manualRequest);
+            options.add(new String[]{"By Signal or file: make my request","For an owner who is not here. Agree a passphrase by voice, then send the request file, for example in Signal. Less secure than Nearby."});actions.add(this::manualRequest);
             options.add(new String[]{"By Signal or file: open the invitation","The file the owner sent back. Tapping it in Signal opens it in Enigma too."});actions.add(()->manualImport("join",null));
         }
         choices(g==null?"Join a group":"Invite to "+g.name,options,actions);
     }
     /** App-styled buttons instead of a plain list, so every option looks tappable. */
-    private void choices(String heading,List<String[]> options,List<Runnable> actions){
+    private void choices(String heading,List<String[]> options,List<Runnable> actions){choices(heading,options,actions,0);}
+    private void choices(String heading,List<String[]> options,List<Runnable> actions,int highlighted){
         ScrollView scroll=new ScrollView(this);LinearLayout list=column();list.setPadding(dp(20),dp(4),dp(20),dp(4));scroll.addView(list);
         AlertDialog dialog=new AlertDialog.Builder(this).setTitle(heading).setView(scroll).setNegativeButton("Cancel",null).create();
         for(int i=0;i<options.size();i++){Runnable action=actions.get(i);Runnable chosen=()->{dialog.dismiss();action.run();};
-            list.addView(i==0?primary(options.get(i)[0],chosen):button(options.get(i)[0],chosen));list.addView(label(options.get(i)[1],12,MUTED));}
+            list.addView(i==highlighted?primary(options.get(i)[0],chosen):button(options.get(i)[0],chosen));list.addView(label(options.get(i)[1],12,MUTED));}
         transientDialog=dialog;dialog.show();
     }
     private String[] joinPermissions(){return Build.VERSION.SDK_INT>=33?new String[]{"android.permission.NEARBY_WIFI_DEVICES"}:new String[]{android.Manifest.permission.ACCESS_FINE_LOCATION,android.Manifest.permission.ACCESS_COARSE_LOCATION};}
@@ -537,7 +538,7 @@ public final class MainActivity extends FragmentActivity {
     private void startNearby(Protocol.Group g,boolean sameWifi){
         if(vault==null||busy)return;stopNearby();
         if(g!=null){openNearby(g,sameWifi,null);return;}
-        work(()->{vault.joiningRequest=JoiningFlow.request(vault.identity,vault.pools,entropy,vault.deviceName,vault.joiningRequest,vault.pairingUsed,true);persist();return vault.joiningRequest;},request->openNearby(null,false,request));
+        work(()->{vault.joiningRequest=JoiningFlow.request(vault.identity,vault.pools,entropy,vault.deviceName,vault.joiningRequest,vault.pairingUsed,true);vault.joiningKey="";persist();return vault.joiningRequest;},request->openNearby(null,false,request));
     }
     private void openNearby(Protocol.Group g,boolean sameWifi,String request){
         final NearbyJoinDialog[] holder=new NearbyJoinDialog[1];
@@ -583,12 +584,19 @@ public final class MainActivity extends FragmentActivity {
     private void cancelNearbyApprovals(){for(CompletableFuture<?> approval:nearbyApprovals)approval.completeExceptionally(new SecurityException("Joining closed"));nearbyApprovals.clear();if(nearbyConsent!=null){nearbyConsent.dismiss();nearbyConsent=null;}Protocol.Group candidate=nearbyCandidate;Vault current=vault;nearbyCandidate=null;if(candidate!=null&&!worker.isShutdown())worker.execute(()->{if(current==null||!current.groups.contains(candidate))Arrays.fill(candidate.seed,(byte)0);});}
     private void stopNearby(){NearbyJoinDialog previous=nearbyJoin;nearbyJoin=null;if(previous!=null){previous.close();if(previous.isShowing())previous.dismiss();}cancelNearbyApprovals();}
 
-    // Remote joining by file (Signal, email, USB): the same signed request and recipient-encrypted invitation, each tagged with a passphrase both people agreed by voice. The first verified message confirms joining.
+    // Remote joining by file (Signal, email, USB): the same signed request and recipient-encrypted invitation, with a CPace exchange keyed by a passphrase both people agreed by voice wrapped around the invitation (JoinPhrase). The first verified message confirms joining.
+    private static final String REMOTE_NOTE="Less secure than Nearby joining, because it relies on the passphrase. See SECURITY.md, \"Remote joining by file\".";
     private void manualRequest(){
-        askPhrase("Join by Signal or file","Agree a passphrase with the group owner on a call or in person, at least "+JoinPhrase.MIN_WORDS+" words. Do not send it in the same chat as the files.\n\nYou both type it; a swapped or changed file is then refused.",phrase->
-            work(()->{String request=JoinProtocol.request(vault.identity,vault.pools,entropy,vault.deviceName,JoinProtocol.FILE_WINDOW);byte[] key=JoinPhrase.key(phrase,request);
-                try{vault.joiningRequest=request;vault.joiningKey=Protocol.b64(key);persist();return JoinPhrase.seal(key,JoinPhrase.REQUEST,request);}finally{Arrays.fill(key,(byte)0);}},
-                packet->shareJoin("enigma-join-request.enigma",packet,"Request ready","Send this file to the group owner, for example in Signal. It holds only your public keys and device name.\n\nThey open it in Enigma, type the passphrase and send back an invitation. Tap that file to open it in Enigma.\n\nThe request lasts 7 days and works once.")));
+        String[] names={"1 hour","1 day","7 days","30 days"},hints={"If the owner will answer straight away.","If the owner will answer today.","The usual choice.","If the owner may take a while."};
+        ArrayList<String[]> options=new ArrayList<>();ArrayList<Runnable> actions=new ArrayList<>();
+        for(int i=0;i<names.length;i++){long window=JoinProtocol.FILE_WINDOWS[i];String name=names[i];options.add(new String[]{name,hints[i]});actions.add(()->manualRequest(window,name));}
+        choices("How long should your request last?",options,actions,2);
+    }
+    private void manualRequest(long window,String lasts){
+        askPhrase("Join by Signal or file","Agree a passphrase with the group owner on a call or in person, at least "+JoinPhrase.MIN_WORDS+" words. Do not send it in the same chat as the files.\n\nYou both type it. The invitation opens only if both passphrases match, and a passphrase works once.","Continue",phrase->
+            work(()->{String request=JoinProtocol.request(vault.identity,vault.pools,entropy,vault.deviceName,window);String[] made=JoinPhrase.request(phrase,request,entropy);
+                vault.joiningRequest=request;vault.joiningKey=made[1];persist();return made[0];},
+                packet->shareJoin("enigma-join-request.enigma",packet,"Request ready","Send this file to the group owner, for example in Signal. It holds only your public keys and device name.\n\nThey open it in Enigma, type the passphrase and send back an invitation. Tap that file to open it in Enigma.\n\nThe request lasts "+lasts+" and works once. If the invitation does not open, the request is cancelled and you start again with a new passphrase.")));
     }
     private void manualImport(String action,Protocol.Group g){manualAction=action;manualGroupId=g==null?null:g.id;beginHandoff();importJoin.launch(new String[]{"text/plain","application/octet-stream","*/*"});}
     private void importedJoinFile(Uri uri){
@@ -598,8 +606,8 @@ public final class MainActivity extends FragmentActivity {
     }
     /** A joining file opened from Signal or another app: a request goes to an owned group, an invitation to this phone's waiting request. */
     private void openJoinFile(String packet){
-        String inside;try{inside=JoinPhrase.inner(packet);}catch(Exception e){error(e.getMessage());return;}
-        if(inside.startsWith(JoinProtocol.INVITATION)){manualJoin(packet);return;}
+        if(JoinPhrase.isInvitation(packet)){manualJoin(packet);return;}
+        String inside;try{inside=JoinPhrase.requestInside(packet);}catch(Exception e){error(e.getMessage());return;}
         if(!inside.startsWith(JoinProtocol.REQUEST)){error("That is not an Enigma joining file.");return;}
         ArrayList<Protocol.Group> owned=new ArrayList<>();for(Protocol.Group g:vault.groups)if(isOwner(g))owned.add(g);
         if(owned.isEmpty()){error("This is a request to join a group, but this phone owns no group. Create a group, then open the file again.");return;}
@@ -609,33 +617,35 @@ public final class MainActivity extends FragmentActivity {
         choices("Invite to which group?",options,actions);
     }
     private void manualInvite(Protocol.Group g,String packet){
-        String request;try{request=JoinPhrase.inner(packet);}catch(Exception e){error(e.getMessage());return;}
+        String request;try{request=JoinPhrase.requestInside(packet);}catch(Exception e){error(e.getMessage());return;}
         if(!request.startsWith(JoinProtocol.REQUEST)){error("That is not an Enigma joining request file.");return;}
-        askPhrase("Invite to "+g.name,"Type the passphrase you agreed with them. Enigma refuses the request if it does not match.",phrase->
-            work(()->{byte[] key=JoinPhrase.key(phrase,request);try{JoinPhrase.open(key,JoinPhrase.REQUEST,packet);return new Object[]{JoinProtocol.parseRequest(request),key.clone()};}finally{Arrays.fill(key,(byte)0);}},value->{JoinProtocol.Request r=(JoinProtocol.Request)value[0];byte[] key=(byte[])value[1];
-                transientDialog=new AlertDialog.Builder(this).setTitle("Invite "+r.name+"?").setMessage("The passphrase matches, so this request came from someone who knows it.\n\nAdd this device to "+g.name+".\n\nDevice fingerprint\n"+pretty(r.key.fingerprint())).setOnDismissListener(d->Arrays.fill(key,(byte)0)).setNegativeButton("Cancel",null)
-                    .setPositiveButton("Invite",(d,w)->{byte[] copy=key.clone();work(()->{try{String grant=JoiningFlow.invite(g,request,vault.identity,vault.pools,entropy,vault.pairingUsed,vault.pendingInvites,vault.invitationCache);persist();return JoinPhrase.seal(copy,JoinPhrase.INVITATION,grant);}finally{Arrays.fill(copy,(byte)0);}},
-                        grant->{selected=g;chooseDefaultRecipient();page="group-details";render();shareJoin("enigma-invitation.enigma",grant,"Invitation ready","Send this file back to "+r.name+", for example in Signal. It is encrypted so only their phone can open it, signed by this phone and tagged with your passphrase.\n\nThey show as Invited until their first message reaches you.");});}).show();}));
+        work(()->JoinProtocol.parseRequest(request),r->
+            askPhrase("Invite "+r.name+" to "+g.name+"?","Type the passphrase you agreed with them. Enigma cannot tell here whether it matches: the invitation opens on their phone only if they typed the same one. A passphrase works once.\n\nDevice fingerprint\n"+pretty(r.key.fingerprint()),"Invite",phrase->
+                work(()->{String added=JoinPhrase.claim(vault.joinPhrasesUsed,phrase,r.id),grant;
+                    try{grant=JoiningFlow.invite(g,request,vault.identity,vault.pools,entropy,vault.pairingUsed,vault.pendingInvites,vault.invitationCache);}catch(Exception e){if(added!=null)vault.joinPhrasesUsed.remove(added);throw e;}
+                    try{return JoinPhrase.invitation(phrase,packet,grant,entropy);}finally{persist();}},
+                    file->{selected=g;chooseDefaultRecipient();page="group-details";render();shareJoin("enigma-invitation.enigma",file,"Invitation ready","Send this file back to "+r.name+", for example in Signal. It opens only on their phone, and only if they typed the same passphrase.\n\nThey show as Invited until their first message reaches you. If they say it did not open, remove them in Manage members and start again with a new passphrase.");})));
     }
     private void manualJoin(String packet){
-        String invitation;try{invitation=JoinPhrase.inner(packet);}catch(Exception e){error(e.getMessage());return;}
-        if(!invitation.startsWith(JoinProtocol.INVITATION)){error("That is not an Enigma invitation file.");return;}
+        try{if(!JoinPhrase.isInvitation(packet)){JoinPhrase.requestInside(packet);error("That is not an Enigma invitation file.");return;}}catch(Exception e){error(e.getMessage());return;}
         work(()->{if(vault.joiningRequest.isEmpty()||vault.joiningKey.isEmpty())throw new SecurityException("This phone has no request waiting. Make one first: Groups → Join group → By Signal or file.");String request=vault.joiningRequest;JoinProtocol.Request r=JoinProtocol.parseRequest(request);
             if(vault.pairingUsed.contains(r.id))throw new SecurityException("This request was already used. Make a fresh request.");
-            byte[] key=Protocol.un64(vault.joiningKey);try{JoinPhrase.open(key,JoinPhrase.INVITATION,packet);}finally{Arrays.fill(key,(byte)0);}
+            String invitation;try{invitation=JoinPhrase.open(vault.joiningKey,request,packet);}
+            // One try: a failed open may be someone's passphrase guess, so the request is cancelled before anything else is tried against it.
+            catch(JoinPhrase.WrongPhrase e){vault.pairingUsed.add(r.id);vault.joiningRequest="";vault.joiningKey="";persist();throw new SecurityException(e.getMessage()+"\n\nFor safety this request is now cancelled. Agree a new passphrase with the owner and make a new request. Ask them to remove the old invitation in Manage members.");}
             Protocol.Group candidate=JoinProtocol.accept(invitation,request,vault.identity,vault.pools);
             if(group(candidate.id)!=null||vault.groups.size()>=30){Arrays.fill(candidate.seed,(byte)0);throw new SecurityException("Group already exists or group limit reached; history was preserved");}
             return new Object[]{candidate,request};
         },value->{Protocol.Group candidate=(Protocol.Group)value[0];String request=(String)value[1];
-            transientDialog=new AlertDialog.Builder(this).setTitle("Join "+candidate.name+"?").setMessage("The passphrase matches, so this invitation came from someone who knows it.\n\n"+candidate.members.size()+" member public keys will be added together.\n\nOwner fingerprint\n"+pretty(candidate.owner))
+            transientDialog=new AlertDialog.Builder(this).setTitle("Join "+candidate.name+"?").setMessage("This invitation opened with your passphrase, so it came from someone who knows it.\n\n"+candidate.members.size()+" member public keys will be added together.\n\nOwner fingerprint\n"+pretty(candidate.owner))
                 .setNegativeButton("Decline",(d,w)->Arrays.fill(candidate.seed,(byte)0)).setOnCancelListener(d->Arrays.fill(candidate.seed,(byte)0))
                 .setPositiveButton("Join",(d,w)->work(()->commitJoin(candidate,request),receipt->{selected=candidate;chooseDefaultRecipient();page="groups";render();
                     transientDialog=new AlertDialog.Builder(this).setTitle("Joined "+candidate.name).setMessage("Group details and member keys are ready. Send the owner a message: when it reaches them, they see you as Joined.").setPositiveButton("Done",null).show();})).show();});
     }
-    private void askPhrase(String title,String explanation,NameAction action){
+    private void askPhrase(String title,String explanation,String go,NameAction action){
         LinearLayout view=column();view.setPadding(dp(20),dp(4),dp(20),0);view.addView(label(explanation,14,MUTED));
-        EditText phrase=editor("Passphrase, e.g. orange tiger harbour nine",false);limit(phrase,200);view.addView(phrase);
-        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(view).setNegativeButton("Cancel",null).setPositiveButton("Continue",null).create();
+        EditText phrase=editor("Passphrase, e.g. orange tiger harbour nine",false);limit(phrase,200);view.addView(phrase);view.addView(label(REMOTE_NOTE,12,MUTED));
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle(title).setView(view).setNegativeButton("Cancel",null).setPositiveButton(go,null).create();
         dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String value=phrase.getText().toString();try{JoinPhrase.requireStrong(value);}catch(Exception e){phrase.setError(e.getMessage());return;}phrase.setText("");dialog.dismiss();action.run(value);}));
         transientDialog=dialog;dialog.show();
     }
@@ -1169,7 +1179,7 @@ public final class MainActivity extends FragmentActivity {
     }
     private void receiveFile(Uri uri,String route){
         work(()->{try(InputStream in=getContentResolver().openInputStream(uri)){if(in==null)throw new IOException("Could not open that file");ByteArrayOutputStream b=new ByteArrayOutputStream();copy(in,b,SealedProtocol.MAX_CONTENT+1024*1024);byte[] bytes=b.toByteArray();
-            if(bytes.length>=JoinPhrase.PREFIX.length()&&new String(bytes,0,JoinPhrase.PREFIX.length(),java.nio.charset.StandardCharsets.US_ASCII).equals(JoinPhrase.PREFIX))return Packets.clean(new String(bytes,java.nio.charset.StandardCharsets.US_ASCII));return openPacket(bytes,route);}},
+            if(bytes.length>=JoinPhrase.PREFIX.length()&&JoinPhrase.joiningFile(new String(bytes,0,JoinPhrase.PREFIX.length(),java.nio.charset.StandardCharsets.US_ASCII)))return Packets.clean(new String(bytes,java.nio.charset.StandardCharsets.US_ASCII));return openPacket(bytes,route);}},
             value->{if(value instanceof String)openJoinFile((String)value);else afterOpened((Object[])value);});
     }
     /**
@@ -1316,7 +1326,7 @@ public final class MainActivity extends FragmentActivity {
             {"2. Create or join a group","Owner: Groups → Create a group → open it → Invite new recipient. Recipient: Groups → Join group. Joining copies the group's secret and member keys to the new phone, encrypted so only that phone can open it."},
             {"3. Nearby joining (recommended)","Owner: Invite new recipient → Nearby: scan or tap. Enigma starts a private hotspot with no Internet and shows one QR code. Recipient: Join group → Nearby: scan or tap, then tap Scan QR code or hold the phones back to back, and allow the connection if Android asks. Both phones show a six-digit check code: the owner taps Invite only if both codes match, then the recipient taps Join group. Keep both apps open; the code works once and expires after five minutes."},
             {"4. Same Wi-Fi","If both phones are already on the same private Wi-Fi, the owner can choose Nearby on the same Wi-Fi instead. The recipient still uses Nearby: scan or tap."},
-            {"5. Joining from a distance","For someone who is not with you. First agree a passphrase of at least four words on a call or in person; never send it in the same chat as the files. Recipient: Join group → By Signal or file: make my request → type the passphrase → Share, and send the file to the owner (Signal, email, USB). Owner: tap the file in Signal (or Invite new recipient → By Signal or file: open their request), type the passphrase → Invite → Share, and send the invitation back. Recipient: tap the invitation to open it in Enigma → Join, then send the owner a message to finish. A request lasts 7 days and works once."},
+            {"5. Joining from a distance","For someone who is not with you. Less secure than Nearby joining, because it relies on a passphrase; use Nearby when you can. First agree a passphrase of at least four words on a call or in person. Never send it in the same chat as the files, and use each passphrase once. Recipient: Join group → By Signal or file: make my request → choose how long the request lasts → type the passphrase → Share, and send the file to the owner (Signal, email, USB). Owner: tap the file in Signal (or Invite new recipient → By Signal or file: open their request), check the name, type the passphrase → Invite → Share, and send the invitation back. Recipient: tap the invitation to open it in Enigma → Join, then send the owner a message to finish. The invitation opens only if both passphrases match. If it does not open, the request is cancelled: agree a new passphrase and start again, and the owner removes the old invitation in Manage members."},
             {"6. Chats","Each group has a group chat: what you type there goes to everyone in the group. A direct chat goes only to one person, and a small chat only to the people in it. Start one with Chats → New chat, or Groups → a group → Manage members → Message. In a group or small chat, type @ to mention someone; they see it highlighted."},
             {"7. Send","Type in the chat and tap send. The first time, choose how it travels: Signal, email, another app, or Copy as text; Enigma remembers it for that chat (long-press send to change it). Enigma makes one .enigma package only the chat's people can open. + attaches a file or photo; the timer button sets disappearing and view-once. Each message uses a one-time key that is deleted after reading; Reduced protection (⚠) means none were left, and they refill as people reply."},
             {"8. Receive","Tap the .enigma file in Signal, email or Files and choose Enigma, or Chats → Open received. Enigma checks the sender and puts the message in the right chat, whichever way it came; a copy that arrives twice shows once. Tap a photo or file to open it; Save to device asks for your passphrase and that copy is outside Enigma. Pasted text works too. Messages that come through your relay arrive by themselves while Enigma is open, and each message says how it came (via relay, Signal, email). Enigma can't see whether another app delivered a message; messages sent by relay show ✓✓ when they arrive."},
