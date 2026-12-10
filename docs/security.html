@@ -89,9 +89,9 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
     <svg viewBox="0 0 26 30" aria-hidden="true"><path d="M13 1 2 5.5v8.2C2 21 6.8 26.6 13 29c6.2-2.4 11-8 11-15.3V5.5Z" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--mint)"/><rect x="8.5" y="13" width="9" height="8" rx="1.5" style="fill:var(--mint)"/><path d="M10.3 13v-2.3a2.7 2.7 0 0 1 5.4 0V13" fill="none" stroke-width="1.8" style="stroke:var(--mint)"/></svg>
     ENIGMA
   </div>
-  <p class="eyebrow">Security overview · version 2.5.0</p>
+  <p class="eyebrow">Security white paper · version 2.5.0 · draft</p>
   <h1>How Enigma keeps secrets</h1>
-  <p class="muted">Enigma is an Android app for sending encrypted messages and files through any messenger you already use. Keys are made on the phone, exchanged only by joining (in person, or remotely with a passphrase), and never touch a server. This page explains each layer, what it protects against, and where its limits are.</p>
+  <p class="muted">Enigma is an Android app for sending encrypted messages and files through any messenger you already use. Keys are made on the phone, exchanged only by joining (in person, or remotely with a passphrase), and never touch a server. This paper explains each layer, what it protects against, and where its limits are. It then looks closely at the hardest part of any encrypted messenger, getting the first key across safely, and compares Enigma's two ways of doing that with ordinary public-key cryptography, including against a future quantum computer.</p>
   <div class="status">
     <span class="chip on">Keys exchanged by joining</span>
     <span class="chip on">Forward secrecy per message</span>
@@ -100,9 +100,36 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
     <span class="chip">Not independently audited</span>
   </div>
   <nav class="toc" aria-label="Sections">
-    <a href="#layers">The layers</a><a href="#keys">Keys</a><a href="#randomness">Randomness</a><a href="#joining">Joining</a><a href="#sending">Sending</a><a href="#forward">Forward secrecy</a><a href="#unlock">Unlock and wipe</a><a href="#attacks">Attack table</a><a href="#limits">Limits</a>
+    <a href="#summary">Summary</a><a href="#model">Threat model</a><a href="#layers">The layers</a><a href="#keys">Keys</a><a href="#randomness">Randomness</a><a href="#joining">Joining in person</a><a href="#remote">Joining from a distance</a><a href="#compare">Comparison</a><a href="#sending">Sending</a><a href="#forward">Forward secrecy</a><a href="#unlock">Unlock and wipe</a><a href="#attacks">Attack table</a><a href="#limits">Limits</a><a href="#evidence">Evidence</a><a href="#references">References</a>
   </nav>
 </header>
+
+<!-- SUMMARY -->
+<section id="summary">
+  <p class="eyebrow">In one page</p>
+  <h2>Summary</h2>
+  <p>Encrypting a message is the easy part. The hard part is the first step: how do two phones come to trust each other's keys without a company in the middle vouching for them? Most messengers solve it with a key server. Enigma has none. Keys move only when two people deliberately join, either in the same room or from a distance with a passphrase they agreed by voice.</p>
+  <ul class="plain">
+    <li><strong>Joining in person</strong> is the stronger method. The group's secret crosses a short-lived local link inside a layer keyed by 32 random bytes shown once as a QR code. If nobody else sees that code, its secrecy rests on AES-256 and SHA-256 alone, not on any public-key assumption.</li>
+    <li><strong>Joining from a distance</strong> is as strong as good hybrid public-key encryption, and its authentication rests on a passphrase. Since 2.5.0 the passphrase runs a key exchange called CPace, so the files give an eavesdropper nothing to test guesses against and someone who tampers gets one guess.</li>
+    <li><strong>Against a quantum computer</strong>, recorded traffic from either method stays protected while ML-KEM-768 holds, and in-person joining does not depend on it at all.</li>
+    <li><strong>What it does not do:</strong> recover after a phone is compromised, protect a phone that is unlocked and infected, or replace an independent audit. Enigma is a development prototype.</li>
+  </ul>
+  <p class="muted">This is a draft for education. The analysis comes from the design and the code and has not been reviewed by anyone outside the project.</p>
+</section>
+
+<!-- THREAT MODEL -->
+<section id="model">
+  <p class="eyebrow">Who we are defending against</p>
+  <h2>Threat model</h2>
+  <p>The paper assumes an attacker who can read, record, block and replace anything sent over the internet. That includes the messenger used to carry Enigma's files. Signal's own encryption is deliberately ignored here: every claim below has to hold if the carrier were a public noticeboard.</p>
+  <div class="grid2">
+    <div class="card"><h3>The attacker can</h3><p class="muted">Copy every file in transit and keep it for years. Swap a file for one of their own. Run large amounts of computing, and one day perhaps a quantum computer. Steal a locked phone.</p></div>
+    <div class="card"><h3>The attacker cannot</h3><p class="muted">Break AES-256 or SHA-256. Break X25519 and ML-KEM-768 at the same time. Listen to the voice call on which a passphrase is agreed. Run code on an unlocked phone (if they can, no app helps).</p></div>
+    <div class="card"><h3>Two separate jobs</h3><p class="muted">Every key exchange has to keep the key <strong>secret</strong> in transit and let you know <strong>whose</strong> key you received. A system can be perfect at the first and still fail at the second. The joining sections treat them separately.</p></div>
+    <div class="card"><h3>Trust starts with people</h3><p class="muted">Enigma does not prove anyone's real-world identity. It ties a key to the person you were standing next to, or to the person who knew your passphrase. Choosing that person is up to you.</p></div>
+  </div>
+</section>
 
 <!-- LAYERS -->
 <section id="layers">
@@ -199,9 +226,9 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
 <!-- JOINING -->
 <section id="joining">
   <p class="eyebrow">Building trust</p>
-  <h2>Joining a group: in person, or by passphrase</h2>
+  <h2>Joining in person</h2>
   <p>There is no key server and no directory. The owner's phone and the joining phone meet in person, connect over a local hotspot or the same Wi-Fi, and both screens show a six-digit check code that the two people compare before anything is accepted.</p>
-  <p><strong>From a distance (less secure than in person):</strong> the two people agree a passphrase of four or more words by voice, then swap two files over Signal or any app. The request holds only public keys; the invitation is encrypted to the joining phone. Since 2.5.0 the passphrase runs a key exchange (CPace) across the two files: the files give nothing to test a passphrase guess against, someone who swaps a file gets one guess, and the invitation opens only if both passphrases match. A passphrase works for one request, and the joiner chooses how long the request lasts (one hour to 30 days).</p>
+  <p>The QR code (or NFC tap) carries a one-time 32-byte connection key and the owner's fingerprint. Because it travels by sight, across a room, it is a channel an internet attacker cannot reach. Everything after it on the local link is encrypted with AES-256-GCM under that key, and the invitation inside is separately encrypted to the joining phone.</p>
   <div class="fig wide">
     <svg viewBox="0 0 900 470" role="img" aria-label="Joining sequence between owner and joining phone">
       <defs><marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" class="fill-mint"/></marker></defs>
@@ -234,6 +261,75 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
     <div class="card"><h3>Later members</h3><p class="muted">When someone joins after you, the owner signs a new member list that carries one of your reserve keys for them and one of theirs for you. That list rides inside every message, so you learn about new members automatically and message them at full protection.</p></div>
     <div class="card"><h3>Two layers, kept apart</h3><p class="muted">The connection key from the QR code only wraps the local link. It never stands in for the invitation, which is separately encrypted to the joining phone's own keys. Someone who photographs the QR code still cannot read the invitation.</p></div>
   </div>
+</section>
+
+<!-- REMOTE JOINING -->
+<section id="remote">
+  <p class="eyebrow">When you cannot meet</p>
+  <h2>Joining from a distance</h2>
+  <p>Two people who are apart agree a passphrase of four or more words on a call, then swap two files over Signal or any other app. This is less secure than joining in person, and the app says so where the method is chosen. The request holds only public keys. The invitation is encrypted to the joining phone and signed by the owner, exactly as in person.</p>
+  <p>The open question is authentication: how does the owner know the request came from their friend, and how does the friend know the invitation came from the owner? The passphrase answers it. How the passphrase is used matters a great deal.</p>
+  <div class="grid2">
+    <div class="card"><h3>Before 2.5.0: a tag <span class="tag amber">replaced</span></h3><p class="muted">Each file carried a tag computed from the passphrase. Anyone who copied a request file could try passphrases against that tag on their own hardware, as fast as the hardware allowed and without being noticed. A human-chosen phrase could not be relied on to survive that.</p></div>
+    <div class="card"><h3>Since 2.5.0: a key exchange <span class="tag">CPace</span></h3><p class="muted">A password-authenticated key exchange turns a short shared passphrase into a strong shared key. Each side sends one value that looks random whatever the passphrase is. There is nothing in the files to test a guess against.</p></div>
+  </div>
+  <div class="fig wide">
+    <svg viewBox="0 0 900 400" role="img" aria-label="Remote joining sequence with the CPace exchange">
+      <defs><marker id="arR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10z" class="fill-mint"/></marker></defs>
+      <rect class="box-mint" x="60" y="16" width="200" height="48" rx="9"/><text x="160" y="46" font-size="15" font-weight="600" text-anchor="middle">Owner's phone</text>
+      <rect class="box-mint" x="640" y="16" width="200" height="48" rx="9"/><text x="740" y="46" font-size="15" font-weight="600" text-anchor="middle">Joining phone</text>
+      <path class="ln-dash" d="M160 64 V384"/><path class="ln-dash" d="M740 64 V384"/>
+
+      <rect class="box-amber" x="260" y="78" width="380" height="38" rx="8"/><text x="450" y="102" font-size="13" text-anchor="middle">Passphrase agreed by voice, never sent with the files</text>
+
+      <path class="ln-mint" d="M736 168 H166" marker-end="url(#arR)"/>
+      <text x="450" y="156" font-size="14" text-anchor="middle" font-weight="600">1. Request file <tspan class="t-mono t-mint" font-size="12">EJP2:R</tspan></text>
+      <text x="450" y="188" font-size="12" class="t-muted" text-anchor="middle">passphrase value Ya (looks random) · signed request with public keys</text>
+
+      <path class="ln-mint" d="M164 258 H734" marker-end="url(#arR)"/>
+      <text x="450" y="246" font-size="14" text-anchor="middle" font-weight="600">2. Invitation file <tspan class="t-mono t-mint" font-size="12">EJP2:I</tspan></text>
+      <text x="450" y="278" font-size="12" class="t-muted" text-anchor="middle">passphrase value Yb · invitation locked with the key both sides derive</text>
+      <text x="450" y="296" font-size="12" class="t-muted" text-anchor="middle">inside: the same invitation as in person, encrypted to the joiner and owner-signed</text>
+
+      <rect class="box" x="560" y="318" width="280" height="44" rx="8"/><text x="700" y="337" font-size="12" text-anchor="middle">Opens only if both passphrases match.</text><text x="700" y="353" font-size="12" class="t-muted" text-anchor="middle">One failed open cancels the request.</text>
+      <rect class="box" x="60" y="318" width="280" height="44" rx="8"/><text x="200" y="337" font-size="12" text-anchor="middle">A passphrase admits one request.</text><text x="200" y="353" font-size="12" class="t-muted" text-anchor="middle">A second request with it is refused.</text>
+    </svg>
+  </div>
+  <p class="cap">Each phone turns the passphrase into a secret starting point on the curve, multiplies it by a fresh random number and sends the result. Combining its own number with the other side's value gives both the same key, and only if they started from the same passphrase.</p>
+  <div class="grid2">
+    <div class="card"><h3>An eavesdropper</h3><p class="muted">Sees two random-looking values, a set of public keys and a locked invitation. Guessing passphrases at home is not possible, because no guess can be checked against what they hold.</p></div>
+    <div class="card"><h3>Someone who swaps a file <span class="tag amber">one guess</span></h3><p class="muted">To test a guess they must take part: replace the request with their own, or forge an invitation. Each attempt tests exactly one passphrase, and a wrong one leaves them with a file they cannot open.</p></div>
+    <div class="card"><h3>One try, on both phones</h3><p class="muted">The owner's phone lets a passphrase admit one request. The joining phone cancels its request the first time an invitation fails to open. After either, the two people agree a new passphrase and start again.</p></div>
+    <div class="card"><h3>Secrecy does not rest on the passphrase</h3><p class="muted">The key exchange is an outer layer. Inside it the invitation is still encrypted to the joining phone with X25519 and ML-KEM-768. Someone who knows the passphrase and copies both files still cannot read the group secret.</p></div>
+  </div>
+  <p><strong>What remains.</strong> The method is as strong as the passphrase and the call it was agreed on. Someone who learns the passphrase and can also replace files in transit can join in the friend's place, or send the friend an invitation to a group of their own. Recognising a voice tells you who you are talking to; it does not tell you nobody else heard. Reading the fingerprints on the two screens to each other closes this gap, and people can do that themselves.</p>
+  <p class="muted">One consequence of doing this in two files: the owner's phone cannot see a wrong passphrase. A mismatch shows only when the joining phone fails to open the invitation. A request made without the passphrase therefore appears in the group as Invited until the owner removes it. That device never receives the group secret.</p>
+</section>
+
+<!-- COMPARISON -->
+<section id="compare">
+  <p class="eyebrow">Side by side</p>
+  <h2>How the methods compare, today and against a quantum computer</h2>
+  <p>"Recorded and broken later" means an attacker stores the traffic now and attacks it once a large quantum computer exists. The last column is the second job from the threat model: knowing whose key you hold.</p>
+  <div class="tablewrap">
+    <table>
+      <thead><tr><th>Method</th><th>Secrecy of the key rests on</th><th>Recorded and broken later?</th><th>Knowing who you joined rests on</th></tr></thead>
+      <tbody>
+        <tr><td>Classical public-key exchange alone (RSA, or X25519 by itself)</td><td>Factoring or discrete logarithms</td><td><span class="verdict lost">Yes</span></td><td>Signatures a quantum computer could forge, plus some way of checking the keys</td></tr>
+        <tr><td>Hybrid public-key exchange (X25519 + ML-KEM-768)</td><td>Both families failing; in practice the lattice problem behind ML-KEM</td><td><span class="verdict safe">No, while ML-KEM holds</span></td><td>Some way of checking the keys</td></tr>
+        <tr><td>Server-based messenger, keys not compared by the users</td><td>The messenger's own exchange</td><td><span class="verdict part">Depends on the app</span></td><td>The key server being honest</td></tr>
+        <tr><td><strong>Enigma in person</strong>, QR code seen by nobody else</td><td>AES-256 and SHA-256 under the one-time key in the QR code, with the hybrid encryption inside as a second layer</td><td><span class="verdict safe">No</span></td><td>Being in the room, the owner fingerprint in the QR code, the check code</td></tr>
+        <tr><td><strong>Enigma from a distance</strong> (CPace)</td><td>The hybrid encryption of the invitation</td><td><span class="verdict safe">No, while ML-KEM holds</span></td><td>The passphrase, with one guess for someone who swaps a file</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="grid2">
+    <div class="card"><h3>In person is the strongest in theory</h3><p class="muted">With the QR code unobserved, the group secret is protected by symmetric cryptography alone. A quantum computer weakens AES-256 to roughly the strength of a 128-bit key, which is still out of reach. The secret would survive X25519 and ML-KEM both being broken. This is not the unconditional secrecy of a one-time pad: it assumes AES and SHA-256 hold.</p></div>
+    <div class="card"><h3>That strength carries into messages</h3><p class="muted">Every message key is derived with the group secret mixed in, alongside the X25519 and ML-KEM results. Someone outside the group who broke all the public-key cryptography would still need the group secret to read a message.</p></div>
+    <div class="card"><h3>From a distance equals hybrid public-key</h3><p class="muted">The group secret travels under X25519 and ML-KEM-768 only. ML-KEM is newer and less studied than AES. A group is as strong as its weakest join: one member who joined by file means the secret has crossed an open channel under public-key encryption once.</p></div>
+    <div class="card"><h3>CPace is not post-quantum</h3><p class="muted">It matters less than it sounds. CPace decides who can open the invitation's outer layer, and it can only be attacked while the join is happening. Recording the files to attack later gains nothing, because the invitation inside is still encrypted to the joiner. A quantum attacker tampering live needs one large computation per passphrase guess.</p></div>
+  </div>
+  <p><strong>Against server-based messengers.</strong> Apps such as Signal fetch keys from a server and trust them on first use unless people compare safety numbers, which most never do. Enigma has no key server that could hand out a substitute key. In exchange its joining is manual, and it lacks the Double Ratchet's ability to recover after a phone is compromised.</p>
 </section>
 
 <!-- SENDING -->
@@ -358,7 +454,7 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
         <tr><td>Steals the phone later and breaks in</td><td><span class="verdict part">New messages only</span></td><td>Old messages' one-time keys are gone. Your stored history and future messages are exposed, and the thief can pose as you until you start fresh and rejoin.</td></tr>
         <tr><td>Reads the joining files in Signal</td><td><span class="verdict safe">Nothing readable</span></td><td>The request is public keys only and the invitation is encrypted to the joining phone. The files give nothing to test a passphrase guess against.</td></tr>
         <tr><td>Swaps a joining file while guessing the passphrase</td><td><span class="verdict part">One guess</span></td><td>A wrong guess gets an invitation that cannot be opened, and the passphrase is then spent. A leaked passphrase lets them join in your friend's place, so agree it by voice and never send it with the files.</td></tr>
-        <tr><td>Photographs your joining QR code</td><td><span class="verdict safe">Nothing readable</span></td><td>The QR key only protects the local link. The invitation is encrypted to the joining phone's own keys, and the check codes would not match.</td></tr>
+        <tr><td>Photographs your joining QR code</td><td><span class="verdict safe">Nothing readable</span></td><td>The QR key only protects the local link, and the invitation is encrypted to the joining phone's own keys. Someone who also intercepted the local Wi-Fi link during the five minutes could in principle search for a request of their own with a matching check code; this is untested, see Limits.</td></tr>
         <tr><td>A keyboard app records what you type</td><td><span class="verdict part">Passphrase at risk</span></td><td>The PIN uses Enigma's own number pad, so the keyboard never sees it. The passphrase and messages you type still go through the keyboard; use one you trust.</td></tr>
         <tr><td>Forces you to unlock</td><td><span class="verdict part">Your choice</span></td><td>Enter the panic PIN instead of your PIN and Enigma erases itself.</td></tr>
         <tr><td>Malware running on an unlocked phone</td><td><span class="verdict lost">Exposed</span></td><td>No app can protect against a compromised operating system while it is in use.</td></tr>
@@ -385,13 +481,44 @@ footer{border-top:1px solid var(--line);padding-top:20px;font-size:.86rem;color:
     <li>Content is encrypted with AES-256-GCM alone. AES-256 is not considered at risk from quantum computers, so no second layer was added.</li>
     <li>View once stops Enigma storing a message. It cannot stop someone photographing the screen with another device.</li>
     <li>The group owner decides who joins. A dishonest or compromised owner can add devices; compare fingerprints when it matters.</li>
+    <li>Joining from a distance is less secure than joining in person. It is as strong as the passphrase and the call it was agreed on, and the group secret travels under public-key encryption only. A group is as strong as its weakest join.</li>
+    <li>CPace is not post-quantum. This matters only to an attacker with a quantum computer who is tampering during the join; recorded files stay protected by ML-KEM-768.</li>
+    <li>When joining from a distance the owner's phone cannot tell a wrong passphrase from a right one. A request made without the passphrase shows as Invited until the owner removes it, and anyone who gets the joiner to open a made-up invitation uses up that request's one try.</li>
+    <li>The in-person check code has six digits and is derived from the key in the QR code. Someone who photographed the QR code and could also intercept the local Wi-Fi link within the five minutes could in principle search for a request with the same code. This was found by reading the code; it has not been tested and is not fixed.</li>
+    <li>There is no ratchet. After a phone is compromised, future messages to it stay readable until its owner starts fresh and rejoins.</li>
     <li>Removing or blocking a member deletes the keys your phone holds for them (unless they are still in another of your groups). It does not yet replace the group secret on everyone's phones; for that, make a new group and invite the remaining members.</li>
+  </ul>
+</section>
+
+<!-- EVIDENCE -->
+<section id="evidence">
+  <p class="eyebrow">What was actually checked</p>
+  <h2>Evidence</h2>
+  <ul class="plain">
+    <li><strong>Unit tests:</strong> 101 tests of the protocol code pass on a PC. The CPace implementation reproduces the test vectors published with its specification (draft-irtf-cfrg-cpace-21, appendix B.1), including the low-order points that must be refused.</li>
+    <li><strong>Joining from a distance:</strong> tests cover a full exchange, a wrong passphrase on either side, a swapped request, an intercepted invitation without the joiner's secret number, changed files, and one request per passphrase.</li>
+    <li><strong>On an emulator:</strong> an automated walkthrough makes a request, has it cancelled by an invitation made with a different passphrase, joins with the right one, and acts as owner for another request.</li>
+    <li><strong>Not done:</strong> joining from a distance between two real phones through a messenger, an independent review of the design or code, and any test of the in-person check-code limit above.</li>
+  </ul>
+  <p class="muted">Tests show the code does what it was written to do. They are not a security audit. The full record of what was run is in VERIFICATION.txt in the repository.</p>
+</section>
+
+<!-- REFERENCES -->
+<section id="references">
+  <p class="eyebrow">Sources</p>
+  <h2>References</h2>
+  <ul class="plain">
+    <li><a href="https://datatracker.ietf.org/doc/draft-irtf-cfrg-cpace/" style="color:var(--mint)">CPace, a balanced composable PAKE</a> (IRTF CFRG draft 21) and <a href="https://www.rfc-editor.org/rfc/rfc9380" style="color:var(--mint)">RFC 9380</a> for the Elligator2 map.</li>
+    <li><a href="https://csrc.nist.gov/pubs/fips/203/final" style="color:var(--mint)">FIPS 203 (ML-KEM)</a> and <a href="https://csrc.nist.gov/pubs/fips/204/final" style="color:var(--mint)">FIPS 204 (ML-DSA)</a>.</li>
+    <li><a href="https://www.rfc-editor.org/rfc/rfc7748" style="color:var(--mint)">RFC 7748 (X25519)</a>, <a href="https://www.rfc-editor.org/rfc/rfc5869" style="color:var(--mint)">RFC 5869 (HKDF)</a> and <a href="https://www.rfc-editor.org/rfc/rfc9106.html" style="color:var(--mint)">RFC 9106 (Argon2)</a>.</li>
+    <li>Signal's <a href="https://signal.org/docs/specifications/x3dh/" style="color:var(--mint)">X3DH</a> and <a href="https://signal.org/docs/specifications/pqxdh/" style="color:var(--mint)">PQXDH</a> specifications, which Enigma's message keys follow in outline.</li>
+    <li>SECURITY.md and SYSTEM_DESIGN.md in the <a href="https://github.com/Tersy89/QuietKey" style="color:var(--mint)">repository</a>, for formats, limits and the exact constructions.</li>
   </ul>
 </section>
 
 <footer>
   <span>Enigma 2.5.0 · 10 December 2026 · <a href="https://github.com/Tersy89/QuietKey" style="color:var(--mint)">github.com/Tersy89/QuietKey</a></span>
-  <span>Algorithms: X25519, Ed25519, ML-KEM-768 (FIPS 203), ML-DSA-65 (FIPS 204), AES-256-GCM, HKDF-SHA-256, Argon2id. Library: Bouncy Castle 1.86. Full detail in SYSTEM_DESIGN.md and SECURITY.md in the repository; step-by-step use in the user guide.</span>
+  <span>Algorithms: X25519, Ed25519, ML-KEM-768 (FIPS 203), ML-DSA-65 (FIPS 204), AES-256-GCM, HKDF-SHA-256, Argon2id, CPace (X25519, SHA-512). Library: Bouncy Castle 1.86. Full detail in SYSTEM_DESIGN.md and SECURITY.md in the repository; step-by-step use in the user guide.</span>
 </footer>
 
 </div>
