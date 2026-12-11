@@ -305,7 +305,7 @@ Every connection is TLS 1.3 to exactly the pinned key (no certificate authoritie
 
 ### Not built yet
 
-Sending through both relays at once, or failing over after a relay accepted a package but never delivered it (failover is on acceptance only); Tor or other NAT traversal (a phone reaches the relay on the same network, through a forwarded port or a public host); collecting while Enigma is locked or closed, and push wake-ups; read receipts; several relays at once; removing one person without rotating the code; a disk spool; relay mode on a phone.
+Sending through both relays at once, or failing over after a relay accepted a package but never delivered it (failover is on acceptance only); Tor or other NAT traversal built into Enigma (a phone reaches the relay on the same network, through a forwarded port, a public host, or a network the owner provides such as Tailscale; the documented route for a home relay since 11 December 2026 is a forwarded router port, with the relay started with `--public-host` set to the home's public address); collecting while Enigma is locked or closed, and push wake-ups; read receipts; several relays at once; removing one person without rotating the code; a disk spool; relay mode on a phone.
 
 ## Relay design of 29 November 2026 (history; superseded where it differs)
 
@@ -565,6 +565,7 @@ Each stage updates this document, SECURITY.md, TESTING.md and VERIFICATION.txt i
 
 ## Change log
 
+- Relay program update / 11 December 2026 (app unchanged at 2.5.0): with only a home-network address in the join link, the relay says at start-up that the link works on the same Wi-Fi only, and how to forward its port and restart with `--public-host`. README, the user guide, docs/relay.html and SECURITY.md now say plainly that a relay at home is reachable from the same Wi-Fi only unless a forwarded port or a public server is used, and give the port-forward steps (CGNAT check, address reservation, dynamic addresses, what the open port exposes).
 - 2.5.0 / 10 December 2026: remote joining by file uses a CPace exchange (EJP2) instead of the EJP1 passphrase tag: no offline guessing from the files, one try (one request per passphrase on the owner's phone; the first invitation that fails to open cancels the joiner's request), request lifetime chosen by the joiner (1 hour, 1 day, 7 days, 30 days), and a "less secure than Nearby" note in the Join group and Invite menus, under the passphrase box and in the guide. New CPace class; JoinPhrase rewritten; Vault.joinPhrasesUsed added; EJP1 files refused. 101 app JVM tests (new CPaceTest against the draft's vectors; JoinPhraseTest rewritten); ScreenshotTest drives the new screens on the emulator.
 - 2.4.0 / 5 December 2026: take a photo in the chat (📷 beside +) and a simpler New chat screen (one list: tap a group, or tick people). 91 app JVM tests; ScreenshotTest covers both; the camera was also driven by hand on the emulator.
 

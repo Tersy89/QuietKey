@@ -37,6 +37,15 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## Relay away from home with a forwarded port (11 December 2026)
+
+1. Start the relay with no --public-host: it prints the home-network address, "Only phones on the same Wi-Fi can use this join link" and the port-forward hint naming the port and that address.
+2. Check the connection is not behind CGNAT (`curl -4 ifconfig.me` matches the router's WAN address). Reserve the relay computer's address on the router and forward TCP 8443 to it.
+3. Restart the relay from the same folder with `--public-host <public address>`. The key pin printed is the same as before; only the address in the link changes.
+4. On a phone with Wi-Fi off (mobile data only): Device → Relay server → Change relay, scan the new QR. Test connection says Connected.
+5. Send a message between two phones that are both away from home: it arrives by itself and shows ✓✓.
+6. Stop the relay: Test connection fails with a plain message, and sending offers another way.
+
 ## 2.5.0 - joining from a distance with CPace
 
 Both phones need 2.5.0. Two phones, not together (or pretend): agree a passphrase by voice.

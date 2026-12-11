@@ -78,7 +78,10 @@ public final class RelayMain {
         out.println("Messages are end-to-end encrypted: this relay can't read them. They are held in memory only");
         out.println("and deleted once collected or after "+holdDays+" days. Nothing is logged.");
         printJoin(out,link,state);
-        if(detected)out.println("Address "+host+" found on this computer's network. Phones elsewhere need --public-host with an address they can reach.");
+        if(detected){
+            out.println("Address "+host+" found on this computer's network. Only phones on the same Wi-Fi can use this join link.");
+            out.println("Phones away from home: on your router forward TCP port "+server.port()+" to "+host+", then start again with --public-host <your public IP or name>.");
+        }
         else if(host==null)out.println("No address in the join link: start with --public-host <this computer's address>.");
         out.println(COMMANDS);
         Runtime.getRuntime().addShutdownHook(new Thread(server::close));

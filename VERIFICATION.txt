@@ -1,3 +1,27 @@
+Relay program update (app unchanged at 2.5.0): reaching a home relay through a forwarded port - 11 December 2026
+
+Owner report: the relay set up on the owner's Mac did not work over the internet. Cause, from the code
+and design: the join link carries the computer's home-network address unless --public-host is given,
+and the Tor route that was meant to make a home relay reachable from anywhere was never built; docs/
+relay.html still showed "Works on normal home internet". Tailscale was considered first; the owner has
+a public IP and chose a router port forward instead. Built: with only a home-network address, the
+relay says at start-up that the link works on the same Wi-Fi only, and to forward its TCP port to that
+address and start again with --public-host <public IP or name>. README ("Away from home"), the user
+guide, docs/relay.html, SECURITY.md and SYSTEM_DESIGN.md corrected and given the port-forward steps
+(CGNAT check, DHCP reservation, changing public addresses and dynamic DNS, what the open port exposes).
+Checked by reading: the app accepts any hostname or IPv4/IPv6 literal in a relay link
+(RelayLink.validHost), and the relay binds 0.0.0.0 by default. enigma-relay.jar rebuilt (9,127,657
+bytes, SHA-256 d5f988e95fed1078f553ca040bbf9b52adc976f6a9e79d30fe5492548c3841ec).
+
+Executed on this PC: gradlew :relay:test :relay:relayJar: success, 16 relay JVM tests, 0 failures,
+1 skipped (the POSIX file-permission test, which needs macOS or Linux). The new jar was run on this PC
+in an empty folder: it printed the home-network address, "Only phones on the same Wi-Fi can use this
+join link" and the port-forward hint with the port it was started on.
+Not run: a router port forward; the relay with --public-host set to a public address; a phone on
+mobile data reaching the relay. Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.5.0 (versionCode 23): CPace for joining by file - 10 December 2026
 
 Owner request after a review of the joining design for a planned white paper: replace the passphrase
