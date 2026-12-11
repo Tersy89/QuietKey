@@ -128,7 +128,7 @@ A relay is a small program that carries Enigma messages between phones. Run it o
    caffeinate -i java -jar enigma-relay.jar
    ```
    `caffeinate -i` stops the Mac sleeping while the relay runs. If macOS asks whether **java** may accept incoming network connections, choose **Allow**.
-4. The relay prints its join QR and finds the Mac's network address itself. On each phone: **Device → Relay server → Scan the relay's QR code** (or **Change relay** if one is already set). Type `qr` to open the QR as a picture.
+4. The relay prints its join QR with the Mac's home-network address, so it works for phones on the same Wi-Fi. For phones away from home, see **Away from home** below. On each phone: **Device → Relay server → Scan the relay's QR code** (or **Change relay** if one is already set). Type `qr` to open the QR as a picture.
 5. Leave the Terminal window open; closing it (or Ctrl+C) stops the relay.
 
 **On Windows or Linux** it's the same: install Java 17 or newer, then `java -jar enigma-relay.jar` in the folder with the jar. On Windows, allow Java through the firewall for private networks.
@@ -139,7 +139,25 @@ A relay is a small program that carries Enigma messages between phones. Run it o
 
 **Options:** `--port 8443`, `--public-host <name or address>` (when phones reach it from outside your network: a forwarded port or a server), `--hold-days 7`, `--max-memory-mb 1024`, `--state <folder>`.
 
-**Reaching it:** phones on the same Wi-Fi work straight away. From elsewhere, forward the port on your router or run the relay on a server with a public address, and start it with `--public-host`.
+**Reaching it:** phones on the same Wi-Fi work straight away. A phone on mobile data or someone else's Wi-Fi can't reach your home network's address, so the relay needs another way in.
+
+**Away from home, with a forwarded port** (for a relay at home with a public IP address):
+1. Check your connection has its own public address. In the relay computer's Terminal type `curl -4 ifconfig.me`, then compare it with the WAN or Internet address on your router's status page. If they differ, or the router's address starts with `100.64`-`100.127`, `10.`, `172.16`-`172.31` or `192.168.`, your provider shares one address between homes (common on 5G and some NBN plans) and port forwarding won't work; use a cloud server instead.
+2. Find the relay computer's home-network address (the relay prints it at start-up, for example `192.168.1.50`).
+3. In your router's settings (usually a web page at its own address, such as `192.168.1.1`): reserve that address for the relay computer (DHCP reservation, sometimes "static lease" or "address reservation"), then add a port forward (sometimes "virtual server" or "NAT rule"): TCP, external port 8443, to that address, internal port 8443.
+4. Stop the relay (Ctrl+C) and start it again from the same folder with your public address:
+   ```sh
+   cd ~/enigma-relay
+   caffeinate -i java -jar enigma-relay.jar --public-host 203.0.113.25
+   ```
+   The same folder keeps the same key and access code; only the address in the QR changes. Check the "Relay key pin" line is the same as before.
+5. On each phone: **Device → Relay server → Change relay** and scan the new QR. Check it with Wi-Fi off (mobile data only): **Test connection** should say Connected. Testing on your own Wi-Fi may fail even when it works, because many routers don't loop back to their own public address.
+
+Most home public addresses change from time to time. When yours does, restart the relay with the new address and rescan, or use a free dynamic DNS name (your router may offer one) and give that to `--public-host` instead.
+
+What opening the port exposes: anyone on the internet can connect to port 8443, but every connection is TLS 1.3 to the relay's pinned key, sending or collecting needs the relay's access code, and messages are end-to-end encrypted so the relay can't read them. The relay does see each phone's IP address and when it connects.
+
+**Other ways:** run the relay on a cloud server with a public address, or put the relay computer and the phones on a private network such as Tailscale and use its address with `--public-host`. A Tor route that needs neither a forwarded port nor a public address is designed but not built.
 
 ## Expiry and view once
 
