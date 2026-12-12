@@ -206,7 +206,7 @@ The device Keystore keys are not configured for per-operation user authenticatio
 
 ## Session, history, expiry and exports
 
-Leaving the app locks the session, clears the UI and queues disposal of loaded secrets; screen-off always locks. Camera setup, document-picker handoffs and handing a message to another app (2.0.1) have a two-minute allowance; scanning the joining code up to five minutes; the Wi-Fi prompt 90 seconds. Locking cancels nearby transport and pending approvals. Stale asynchronous results are rejected by a session counter. FLAG_SECURE covers the app, scanner and nearby windows; external cameras remain possible.
+Leaving the app locks the session, clears the UI and queues disposal of loaded secrets; screen-off always locks. Camera setup, document-picker handoffs and handing a message to another app (2.0.1) have a two-minute allowance; scanning the joining code up to five minutes; the Wi-Fi prompt 90 seconds. Coming back to Enigma ends the allowance (2.5.1), so leaving it again locks at once. (Before 2.5.1 the allowance kept running after the owner came back, so leaving Enigma within it did not lock.) Locking cancels nearby transport and pending approvals. Stale asynchronous results are rejected by a session counter. FLAG_SECURE covers the app, scanner and nearby windows; external cameras remain possible.
 
 Java strings, keys and plaintext exist in RAM while unlocked. Byte arrays are cleared where practical; full zeroisation is not guaranteed. Keyboard suggestions and autofill are disabled by request, which is not a defence against a malicious keyboard.
 

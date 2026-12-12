@@ -218,6 +218,7 @@ public final class MainActivity extends FragmentActivity {
      * message goes through the primary and, if the primary doesn't accept it, through the backup.
      */
     private static final int RELAYS=2;
+    private boolean redrawAfterWork;
     private int relayTarget=0; // the slot the relay QR scanner fills
     private String relayText(int slot){return vault==null?"":slot==0?vault.relay:vault.relay2;}
     private void setRelayText(int slot,String link){if(slot==0)vault.relay=link;else vault.relay2=link;}
@@ -370,7 +371,7 @@ public final class MainActivity extends FragmentActivity {
     /** UI. Redraws the chat list or chat (a new message, or a receipt or note that changed something); a new message also shows a toast. */
     private void relayArrived(int generation,MessageRecord r){
         if(generation!=session||vault==null)return;
-        if(!busy&&(page.equals("messages")||page.equals("chat")))render();
+        if(page.equals("messages")||page.equals("chat")){if(busy)redrawAfterWork=true;else render();}
         if(r==null)return;Protocol.Group g=group(r.group);if(g==null)return;
         boolean here=page.equals("chat")&&r.group.equals(chatGroup)&&Inbox.key(r,ownId).equals(chatKey);
         if(!here&&foreground)Toast.makeText(this,Inbox.mentions(r,ownId)?memberName(g,r.sender)+" mentioned you":"New message from "+memberName(g,r.sender),Toast.LENGTH_SHORT).show();
@@ -1521,8 +1522,10 @@ public final class MainActivity extends FragmentActivity {
         if(sessionLocked && !unlocking){error("Unlock Enigma first");return;}
         if(busy || broken){if(broken)error("Close and reopen the app to reload its secure vault.");return;}
         final int generation=session;busy=true;setEnabled(root,false);progress.setText("Working…");progress.setVisibility(View.VISIBLE);
-        worker.execute(()->{try{T result=job.run();ui.post(()->{busy=false;if(isDestroyed()||generation!=session){discardResult(result);return;}setEnabled(root,true);refreshSendActions();progress.setVisibility(View.GONE);try{success.run(result);}catch(Exception e){error(e.getMessage());}});}catch(Exception e){ui.post(()->{busy=false;if(isDestroyed()||generation!=session)return;setEnabled(root,true);refreshSendActions();progress.setText("Action needs attention");error(friendly(e));});}});
+        worker.execute(()->{try{T result=job.run();ui.post(()->{busy=false;if(isDestroyed()||generation!=session){discardResult(result);return;}setEnabled(root,true);refreshSendActions();progress.setVisibility(View.GONE);try{success.run(result);}catch(Exception e){error(e.getMessage());}redrawIfWaiting();});}catch(Exception e){ui.post(()->{busy=false;if(isDestroyed()||generation!=session)return;setEnabled(root,true);refreshSendActions();progress.setText("Action needs attention");redrawIfWaiting();error(friendly(e));});}});
     }
+    /** A relay message arrived during work: draw it now, unless more work started meanwhile. */
+    private void redrawIfWaiting(){if(!redrawAfterWork||busy)return;redrawAfterWork=false;if(vault!=null&&(page.equals("messages")||page.equals("chat")))render();}
     private void discardResult(Object result){if(result instanceof Bitmap)((Bitmap)result).recycle();else if(result instanceof Protocol.Group)Arrays.fill(((Protocol.Group)result).seed,(byte)0);else if(result instanceof Object[])for(Object item:(Object[])result)discardResult(item);else if(result instanceof AutoCloseable)try{((AutoCloseable)result).close();}catch(Exception ignored){}else if(result instanceof File)((File)result).delete();else if(result instanceof byte[])Arrays.fill((byte[])result,(byte)0);}
     private void setEnabled(View view,boolean enabled){view.setEnabled(enabled);if(view instanceof ViewGroup){ViewGroup group=(ViewGroup)view;for(int i=0;i<group.getChildCount();i++)setEnabled(group.getChildAt(i),enabled);}}
     /** Parsing failures (wrong version, other keys, damaged file) get one plain explanation instead of a low-level message. */
@@ -1558,7 +1561,7 @@ public final class MainActivity extends FragmentActivity {
     }
     @Override protected void onResume(){super.onResume();foreground=true;if(handoff && (SystemClock.elapsedRealtime()>handoffUntil || ((android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE)).isKeyguardLocked()))lockNow();if(vault==null)lockScreen();
         else if(handoff&&handingOver){handoff=false;handingOver=false;if(pendingHandover!=null)ui.post(this::afterHandover);else pendingDraft=null;}
-        else if(nearbyJoin!=null&&!nearbyJoin.closed())nearbyJoin.activityResumed();}
+        else{handoff=false;if(nearbyJoin!=null&&!nearbyJoin.closed())nearbyJoin.activityResumed();}}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);takeIntent(intent);if(vault!=null&&vault.setupCompleted&&!busy)handleIncoming();}
     /** A .enigma file or text packet opened or shared from another app; handled after unlock. Only content:// from other apps is read. */
     @SuppressWarnings("deprecation")
