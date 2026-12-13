@@ -90,8 +90,22 @@ public final class ScreenshotTest {
             openJoin(s,JoinPhrase.request(agreed,JoinProtocol.request(drew.id,drew.pools,ENTROPY,"Drew",JoinProtocol.FILE_WINDOW),ENTROPY)[0]);
             waitFor(s,"Invite to which group?");clickDialog(s,"Family");waitFor(s,"Invite Drew to Family?");typeInDialog(s,agreed);clickDialog(s,"Invite");waitDialog(s,"already used for another request");dismiss(s);
             s.onActivity(a->{for(Protocol.Group g:vault(a).groups)assertFalse("Drew not invited",g.members.containsKey(drew.fp));});
+            // 2.5.1: a relay message that arrives while Enigma is busy is drawn once the work ends.
+            click(s,"Chats");waitFor(s,"GROUP CHATS");
+            s.onActivity(a->{try{TextView marker=new TextView(a);marker.setText("stale-marker");LinearLayout body=(LinearLayout)field(a,"body");body.addView(marker);
+                setField(a,"busy",true);java.lang.reflect.Method arrived=MainActivity.class.getDeclaredMethod("relayArrived",int.class,MessageRecord.class);arrived.setAccessible(true);arrived.invoke(a,(int)field(a,"session"),null);
+                assertNotNull("not redrawn while busy",find(a.getWindow().getDecorView(),"stale-marker"));
+                setField(a,"busy",false);java.lang.reflect.Method redraw=MainActivity.class.getDeclaredMethod("redrawIfWaiting");redraw.setAccessible(true);redraw.invoke(a);
+                assertNull("redrawn after the work",find(a.getWindow().getDecorView(),"stale-marker"));}catch(Exception e){throw new AssertionError(e);}});
+            // 2.5.1: coming back from a handoff (scanner, Signal, file picker) ends it, so leaving Enigma afterwards locks it.
+            s.onActivity(a->{try{java.lang.reflect.Method h=MainActivity.class.getDeclaredMethod("beginHandoff");h.setAccessible(true);h.invoke(a);}catch(Exception e){throw new AssertionError(e);}});
+            s.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);s.onActivity(a->assertNotNull("handoff keeps it unlocked while away",vault(a)));
+            s.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);s.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+            s.onActivity(a->assertNull("locked after leaving once back from a handoff",vault(a)));
         }
     }
+    private static Object field(MainActivity a,String name)throws Exception{java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f.get(a);}
+    private static void setField(MainActivity a,String name,Object value)throws Exception{java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);f.set(a,value);}
 
     private static final Entropy ENTROPY=new Entropy();
     private static final class Demo {

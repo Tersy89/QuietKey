@@ -4,7 +4,7 @@ Enigma is an Android app that gives you and the people you trust **your own encr
 
 You write the message in Enigma, and it becomes a small encrypted `.enigma` file (or a block of encrypted text) that only the people you chose can open. Send it however you like. On their phone they tap the file, choose Enigma, and read it there.
 
-**Version 2.5.0: safer joining from a distance.** [Download](#download) · [Release notes](RELEASE_NOTES.md) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) · [How the security works](#how-the-security-works)
+**Version 2.5.1: locking and live-chat fixes.** [Download](#download) · [Release notes](RELEASE_NOTES.md) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) · [How the security works](#how-the-security-works)
 
 - **Your keys, made on your phone.** Each phone makes its own keys, mixing the system's secure randomness with live camera and motion-sensor input. No account, no server, no phone number.
 - **Two families of cryptography at once.** Every key agreement is X25519 **plus** ML-KEM-768 (post-quantum), and every signature is Ed25519 **plus** ML-DSA-65. An attacker would have to break both families.
@@ -31,7 +31,7 @@ You write the message in Enigma, and it becomes a small encrypted `.enigma` file
 
 ## Download
 
-**[Download Enigma.apk (2.5.0) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
+**[Download Enigma.apk (2.5.1) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
 
 **Your own relay server (optional):** [download enigma-relay.jar](https://github.com/Tersy89/QuietKey/blob/main/enigma-relay.jar) (**Download raw**) and follow [Run your own relay](#run-your-own-relay) below.
 
@@ -73,7 +73,7 @@ If a flaw or a quantum computer breaks one cryptographic family, the other still
 3. Name the device and complete live camera setup: at least five seconds and 60 frames. No video or audio is saved. Camera and motion-sensor input are mixed into your keys alongside Android's secure random generator. Your identity keys are stored only inside the passphrase-protected vault.
 4. **Device → Security & unlock** provides **Lock Enigma now**, passphrase change, **Change PIN or panic PIN**, and optional fingerprint unlock on supported Android 8+ devices with strong enrolled biometrics. Fingerprint replaces only the passphrase step; the PIN is always asked next. Changing the passphrase disables biometric unlock.
 
-Leaving the app locks it; screen-off always locks. Camera setup, system file pickers and handing a message to another app have a controlled allowance of at most two minutes; scanning the owner's joining code allows at most five minutes and Android's Wi-Fi connection prompt 90 seconds. Active nearby transfers close when the app locks, closes or leaves the foreground outside those handoffs. Fresh passphrase entry is required before readable-file export, reset and security-setting changes.
+Leaving the app locks it; screen-off always locks. Camera setup, system file pickers and handing a message to another app have a controlled allowance of at most two minutes; scanning the owner's joining code allows at most five minutes and Android's Wi-Fi connection prompt 90 seconds. Coming back to Enigma ends the allowance, so leaving it again locks at once. Active nearby transfers close when the app locks, closes or leaves the foreground outside those handoffs. Fresh passphrase entry is required before readable-file export, reset and security-setting changes.
 
 ## Join a group
 

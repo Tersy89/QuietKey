@@ -1,3 +1,26 @@
+Enigma 2.5.1 (versionCode 24): locking and live-chat fixes - 12 December 2026
+
+Owner report from a test with a Galaxy S26 and a Galaxy S23+: (1) the S26's Enigma didn't lock when
+it was closed; (2) relay messages to the S26 appeared only after leaving and reopening the chat; (3)
+nearby joining said it could not connect (the S23+ works). Found by reading the code: (1) every handoff
+(scanner, file picker, camera, permission prompt, Signal) sets an allowance of 2-5 minutes, and
+onResume did not end it, so leaving Enigma within it after coming back did not lock. Fixed: returning
+to Enigma ends the allowance. (2) A relay arrival skipped the redraw if Enigma was busy with other work
+and never retried. Fixed: it redraws when the work ends. (3) Not diagnosed; the hotspot failure message
+now also suggests Nearby on the same Wi-Fi. Enigma.apk rebuilt (debug-signed, 2.5.1, 6,633,906 bytes,
+SHA-256 9f6836074c2ce85c8f9f4074e684ee54414a5719e43fda303b7762ef05214810).
+
+Executed on this PC: gradlew testDebugUnitTest assembleDebug lintDebug assembleDebugAndroidTest: 101 app
+JVM tests pass; lint 0 errors, 35 warnings. On the disposable emulator EnigmaShots (Android 15), fresh
+install: ScreenshotTest passes with two new checks: a relay arrival while busy is drawn once the work
+ends, and leaving Enigma after coming back from a handoff locks it. The lock check was also run
+against the 2.5.0 onResume code and failed there ("locked after leaving once back from a handoff").
+The default instrumentation run passes (8 tests).
+Not run: either fix on the S26 or S23+; two phones exchanging relay messages; nearby joining on the S26.
+Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Relay program update (app unchanged at 2.5.0): reaching a home relay through a forwarded port - 11 December 2026
 
 Owner report: the relay set up on the owner's Mac did not work over the internet. Cause, from the code

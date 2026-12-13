@@ -173,7 +173,7 @@ final class NearbyJoinDialog extends Dialog implements AutoCloseable {
         networkCallback=new ConnectivityManager.NetworkCallback(){
             private boolean used;
             @Override public void onAvailable(Network n){callbacks.handoff(false);if(used||closed||ended)return;used=true;status("Connected. Sending your joining request…");io.execute(()->connect(n,b,check));}
-            @Override public void onUnavailable(){callbacks.handoff(false);failure("Could not connect to the owner's joining hotspot. Keep the phones close and start again.");}
+            @Override public void onUnavailable(){callbacks.handoff(false);failure("Could not connect to the owner's joining hotspot. Keep the phones close, tap the hotspot if Android lists it, and start again. If you are both on the same Wi-Fi, the owner can choose Nearby on the same Wi-Fi instead.");}
             @Override public void onLost(Network n){if(!ended&&!committed)failure("Lost the connection to the owner's phone. Start again.");}
         };
         try{callbacks.handoff(true);manager.requestNetwork(req,networkCallback,60000);}

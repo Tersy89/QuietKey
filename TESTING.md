@@ -37,6 +37,13 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## 2.5.1 - locking and live chats
+
+1. Unlock Enigma. Device → Relay server → Scan the relay's QR code, then press Back in the scanner. Back in Enigma, press Home (or swipe it away): reopening asks to unlock.
+2. Same after sending a message through Signal and coming back: leave Enigma again and it is locked.
+3. Two phones on the same relay, both in the same chat. Send from each phone several times, including while the other is sending: every message appears on the other phone without leaving the chat.
+4. Nearby joining where the joiner can't reach the owner's hotspot: the message suggests Nearby on the same Wi-Fi. On the same Wi-Fi, the owner chooses Nearby on the same Wi-Fi and the joiner Nearby: scan or tap; joining completes.
+
 ## Relay away from home with a forwarded port (11 December 2026)
 
 1. Start the relay with no --public-host: it prints the home-network address, "Only phones on the same Wi-Fi can use this join link" and the port-forward hint naming the port and that address.

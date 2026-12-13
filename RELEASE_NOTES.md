@@ -4,6 +4,13 @@ Downloads for the current version are at the root of `main`: [Enigma.apk](https:
 
 Enigma is a development prototype. It has not been independently audited.
 
+## 2.5.1 — locking and live-chat fixes (12 December 2026)
+
+- **Enigma now always locks when you leave it.** After scanning a QR code, picking a file or sending through Signal, coming back used to leave a few minutes in which closing Enigma didn't lock it. Now coming back ends that, so leaving again locks at once.
+- **Relay messages show up straight away.** A message that arrived while Enigma was busy (for example sending) could stay hidden until you left and reopened the chat. It now appears as soon as Enigma has finished.
+- If a phone can't connect to the owner's joining hotspot, the message now also suggests **Nearby on the same Wi-Fi**.
+- Install over 2.5.0. Everything is kept.
+
 ## 2.5.0 — safer joining from a distance (10 December 2026)
 
 - **Joining by Signal or file no longer lets anyone guess the passphrase from the files.** The two files now carry a key exchange (CPace) made from your passphrase. Someone who copies them has nothing to test a guess against, and someone who swaps one gets a single guess.
