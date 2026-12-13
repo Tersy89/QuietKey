@@ -1,3 +1,22 @@
+Enigma 2.5.3 (versionCode 26): NFC tap joining - 14 December 2026
+
+Owner report: with 2.5.2, QR joining works, but holding the phones together does nothing. No NFC code
+had changed since 2.4.0 (git history). Likely cause on current phones: a wallet app keeps the owner's
+NFC controller in observe mode (Android 15+) or wins the tap's routing, so the joiner's reader never
+gets an answer. Change: while the owner's code is shown, JoinNfcService is made the foreground
+preferred service (re-applied on resume, unset on every exit), observe mode is turned off where
+supported, and the service declares shouldDefaultToObserveMode="false". The owner's screen now says
+when NFC is off. Enigma.apk rebuilt (debug-signed, 2.5.3, 6,413,786 bytes, SHA-256 d54540f511d79fae7550320cbe8ab9ce1d7d95edbb27f032c4dac7e9c8978e98).
+
+Executed on this PC: 101 app JVM tests pass; lint 0 errors, 36 warnings (the new one: the
+observe-mode attribute is ignored below Android 15, as intended). On the disposable emulator
+EnigmaShots (Android 15), fresh install: ScreenshotTest passes; the default instrumentation run
+passes (8 tests). The emulator has no NFC, so the new code is not exercised there.
+Not run: an NFC tap between two real phones. Whether the wallet app was the cause is not confirmed.
+Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.5.2 (versionCode 25): nearby joining regression fix - 13 December 2026
 
 Owner report: on 2.5.1, nearby joining by QR failed on the S23+, a Sony Xperia and the S26 with a

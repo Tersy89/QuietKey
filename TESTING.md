@@ -37,6 +37,13 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## 2.5.3 - NFC tap joining
+
+1. Both phones: NFC on (Android settings → Connected devices / Connections → NFC). Owner: Invite new recipient → Nearby: scan or tap. The screen shows "NFC: ready to tap". With NFC off it says NFC is off instead.
+2. Joiner: Join group → Nearby: scan or tap. Do not tap Scan QR code. Hold the phones back to back, both screens on and unlocked, for two or three seconds. The joiner shows the check code, Android asks to connect to the owner's device, and joining completes.
+3. Repeat with a wallet app (Google Wallet or Samsung Wallet) set as the default payment app on the owner's phone.
+4. After joining or Cancel, a contactless payment still works on the owner's phone (Enigma has let go of the tap).
+
 ## 2.5.2 - nearby joining after the 2.5.1 regression
 
 1. Owner: Invite new recipient → Nearby: scan or tap. The screen shows the QR and "NFC: ready to tap".
