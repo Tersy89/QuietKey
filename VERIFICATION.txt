@@ -1,3 +1,20 @@
+Enigma 2.5.5 (versionCode 28): owner answers NFC taps - 14 December 2026
+
+Owner report on 2.5.4: an NFC tap is dead in both directions (no beep, no status on either phone).
+A reader would detect the owner's phone even if Enigma's service did not answer, so the owner's NFC
+controller was not answering at all. The owner-side change common to both directions was 0.6.0's
+setDiscoveryTechnology(FLAG_READER_DISABLE, FLAG_LISTEN_KEEP) on Android 15+, which was never run on
+phones (0.6.0's entry lists NFC under "not executed"). Removed. Enigma.apk rebuilt (debug-signed,
+2.5.5, 6,415,326 bytes, SHA-256 45b2a88314a635b2a6b94b6b8ff8d9169a88a9080d92939e2072bcfeedceaaed).
+
+Executed on this PC: 101 app JVM tests pass; lint 0 errors, 40 warnings. On the disposable emulator
+EnigmaShots (Android 15), fresh install: ScreenshotTest passes; the default instrumentation run
+passes (8 tests). The emulator has no NFC.
+Not run: an NFC tap between two real phones; whether this was the cause is not confirmed.
+Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.5.4 (versionCode 27): NFC tap feedback - 14 December 2026
 
 Owner report on 2.5.3: NFC is on on both phones and tapping still does nothing. Cause unknown. This

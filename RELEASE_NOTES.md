@@ -4,6 +4,11 @@ Downloads for the current version are at the root of `main`: [Enigma.apk](https:
 
 Enigma is a development prototype. It has not been independently audited.
 
+## 2.5.5 — NFC taps reach the owner's phone (14 December 2026)
+
+- **Joining by NFC tap should work again.** Since 0.6.0 the owner's phone switched off part of its NFC while showing the code, on Android 15 and newer. On current phones that seems to have stopped it answering taps at all. It no longer does that.
+- Install over 2.5.4 on both phones. Everything is kept.
+
 ## 2.5.4 — NFC tap feedback (14 December 2026)
 
 - **The joining phone beeps when it finds the owner's phone**, and says it is reading the code. The owner's phone says when the other phone has started reading. If neither happens, the phones are not reaching each other over NFC.
