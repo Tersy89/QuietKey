@@ -4,6 +4,12 @@ Downloads for the current version are at the root of `main`: [Enigma.apk](https:
 
 Enigma is a development prototype. It has not been independently audited.
 
+## 2.5.4 — NFC tap feedback (14 December 2026)
+
+- **The joining phone beeps when it finds the owner's phone**, and says it is reading the code. The owner's phone says when the other phone has started reading. If neither happens, the phones are not reaching each other over NFC.
+- **Turn on NFC button.** Android never lets an app switch NFC on, so when it is off both screens say so and open Android's NFC switch for you.
+- Install over 2.5.3 on both phones. Everything is kept.
+
 ## 2.5.3 — NFC tap joining (14 December 2026)
 
 - **Joining by NFC tap should work again on newer phones.** While the owner's invite screen is open, Enigma now asks Android to let Enigma answer the tap. Before this, a wallet app (Google Wallet, Samsung Wallet) could keep the phone silent to taps or answer them itself, so tapping did nothing.
