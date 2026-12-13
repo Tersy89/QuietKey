@@ -4,6 +4,11 @@ Downloads for the current version are at the root of `main`: [Enigma.apk](https:
 
 Enigma is a development prototype. It has not been independently audited.
 
+## 2.5.2 — nearby joining works again (13 December 2026)
+
+- **Joining by QR code or NFC tap works again.** 2.5.1 broke it on every phone: after scanning, Android's "connect to device" prompt made Enigma lock and close the joining screen (so the NFC option disappeared with it). Enigma still locks whenever you leave it.
+- Install over 2.5.1 on both phones. Everything is kept.
+
 ## 2.5.1 — locking and live-chat fixes (12 December 2026)
 
 - **Enigma now always locks when you leave it.** After scanning a QR code, picking a file or sending through Signal, coming back used to leave a few minutes in which closing Enigma didn't lock it. Now coming back ends that, so leaving again locks at once.

@@ -37,6 +37,13 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## 2.5.2 - nearby joining after the 2.5.1 regression
+
+1. Owner: Invite new recipient → Nearby: scan or tap. The screen shows the QR and "NFC: ready to tap".
+2. Joiner: Join group → Nearby: scan or tap → Scan QR code. Android asks to connect to the owner's device: allow it. Enigma stays unlocked, both phones show the same check code, and joining completes.
+3. Repeat with an NFC tap instead of the scanner.
+4. Then press Home on the joiner: reopening Enigma asks to unlock.
+
 ## 2.5.1 - locking and live chats
 
 1. Unlock Enigma. Device → Relay server → Scan the relay's QR code, then press Back in the scanner. Back in Enigma, press Home (or swipe it away): reopening asks to unlock.
