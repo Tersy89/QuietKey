@@ -4,6 +4,12 @@ Downloads for the current version are at the root of `main`: [Enigma.apk](https:
 
 Enigma is a development prototype. It has not been independently audited.
 
+## 2.5.3 — NFC tap joining (14 December 2026)
+
+- **Joining by NFC tap should work again on newer phones.** While the owner's invite screen is open, Enigma now asks Android to let Enigma answer the tap. Before this, a wallet app (Google Wallet, Samsung Wallet) could keep the phone silent to taps or answer them itself, so tapping did nothing.
+- If NFC is switched off on the owner's phone, the invite screen now says so instead of "NFC: ready to tap".
+- Install over 2.5.2 on both phones. Everything is kept.
+
 ## 2.5.2 — nearby joining works again (13 December 2026)
 
 - **Joining by QR code or NFC tap works again.** 2.5.1 broke it on every phone: after scanning, Android's "connect to device" prompt made Enigma lock and close the joining screen (so the NFC option disappeared with it). Enigma still locks whenever you leave it.
