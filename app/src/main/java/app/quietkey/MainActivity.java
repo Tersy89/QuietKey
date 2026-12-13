@@ -219,6 +219,8 @@ public final class MainActivity extends FragmentActivity {
      */
     private static final int RELAYS=2;
     private boolean redrawAfterWork;
+    /** Which handoff Enigma was paused under: coming back ends that one only, not one started on the way back (e.g. the Wi-Fi prompt after the scanner). */
+    private int handoffId,pausedHandoff=-1;
     private int relayTarget=0; // the slot the relay QR scanner fills
     private String relayText(int slot){return vault==null?"":slot==0?vault.relay:vault.relay2;}
     private void setRelayText(int slot,String link){if(slot==0)vault.relay=link;else vault.relay2=link;}
@@ -1487,7 +1489,7 @@ public final class MainActivity extends FragmentActivity {
     }
     private void stopMotion(){if(sensors!=null&&motion!=null)sensors.unregisterListener(motion);motion=null;}
     private void beginHandoff(){beginHandoff(120000);}
-    private void beginHandoff(long duration){handoff=true;handoffUntil=SystemClock.elapsedRealtime()+duration;int generation=session;ui.postDelayed(()->{if(handoff && generation==session && SystemClock.elapsedRealtime()>=handoffUntil)lockNow();},duration+100);}
+    private void beginHandoff(long duration){handoff=true;handoffId++;handoffUntil=SystemClock.elapsedRealtime()+duration;int generation=session;ui.postDelayed(()->{if(handoff && generation==session && SystemClock.elapsedRealtime()>=handoffUntil)lockNow();},duration+100);}
     private void returnedFromHandoff(){if(handoff && SystemClock.elapsedRealtime()>handoffUntil)lockNow();handoff=false;}
     private void reauth(String title,Runnable after){
         if(vault==null)return;long delay=getPreferences(MODE_PRIVATE).getLong("retryAfter",0)-System.currentTimeMillis();if(delay>0){error("Try again in "+((delay+999)/1000)+" seconds");return;}EditText pass=passwordEditor("App passphrase");int generation=session;
@@ -1561,7 +1563,7 @@ public final class MainActivity extends FragmentActivity {
     }
     @Override protected void onResume(){super.onResume();foreground=true;if(handoff && (SystemClock.elapsedRealtime()>handoffUntil || ((android.app.KeyguardManager)getSystemService(KEYGUARD_SERVICE)).isKeyguardLocked()))lockNow();if(vault==null)lockScreen();
         else if(handoff&&handingOver){handoff=false;handingOver=false;if(pendingHandover!=null)ui.post(this::afterHandover);else pendingDraft=null;}
-        else{handoff=false;if(nearbyJoin!=null&&!nearbyJoin.closed())nearbyJoin.activityResumed();}}
+        else{if(handoff&&handoffId==pausedHandoff)handoff=false;pausedHandoff=-1;if(nearbyJoin!=null&&!nearbyJoin.closed())nearbyJoin.activityResumed();}}
     @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);takeIntent(intent);if(vault!=null&&vault.setupCompleted&&!busy)handleIncoming();}
     /** A .enigma file or text packet opened or shared from another app; handled after unlock. Only content:// from other apps is read. */
     @SuppressWarnings("deprecation")
@@ -1575,7 +1577,7 @@ public final class MainActivity extends FragmentActivity {
         Uri uri=incomingUri;String text=incomingText;incomingUri=null;incomingText=null;
         if(uri!=null){fileAction="decrypt";receiveFile(uri,incomingRoute);incomingRoute=MessageRecord.ROUTE_FILE;}else if(text!=null){page="receive";render();openPasted(text);}
     }
-    @Override protected void onPause(){foreground=false;super.onPause();if(message!=null)message.setText("");clearResult();if(!handoff)lockNow();}
+    @Override protected void onPause(){foreground=false;super.onPause();if(message!=null)message.setText("");clearResult();if(!handoff)lockNow();else pausedHandoff=handoffId;}
     @Override protected void onDestroy(){stopNearby();unregisterReceiver(screenLock);Vault previous=vault;vault=null;if(previous!=null)worker.execute(previous::close);stopMotion();closeVerified();worker.shutdown();thumbWorker.shutdown();super.onDestroy();}
     /** Back goes from a chat (or its screens) to the chat list, as in other messengers. */
     @SuppressWarnings("deprecation")

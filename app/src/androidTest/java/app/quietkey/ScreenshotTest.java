@@ -102,8 +102,20 @@ public final class ScreenshotTest {
             s.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);s.onActivity(a->assertNotNull("handoff keeps it unlocked while away",vault(a)));
             s.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);s.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
             s.onActivity(a->assertNull("locked after leaving once back from a handoff",vault(a)));
+            // 2.5.2: the joining phone returns from the QR scanner and at once asks Android to join the owner's hotspot.
+            // That new handoff must survive the return, or Android's Wi-Fi prompt locks Enigma and ends joining (the 2.5.1 regression).
+            s.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);waitFor(s,"Unlock Enigma");s.onActivity(a->editor(a.getWindow().getDecorView()).setText(PASS));click(s,"Unlock");waitFor(s,"Enter your PIN");
+            s.onActivity(a->editor(a.getWindow().getDecorView()).setText(PIN));click(s,"Unlock");waitFor(s,"GROUP CHATS");
+            s.onActivity(a->handoff(a,"beginHandoff"));
+            s.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);
+            s.onActivity(a->{handoff(a,"returnedFromHandoff");try{java.lang.reflect.Method h=MainActivity.class.getDeclaredMethod("beginHandoff",long.class);h.setAccessible(true);h.invoke(a,90000L);}catch(Exception e){throw new AssertionError(e);}});
+            s.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);
+            s.moveToState(androidx.lifecycle.Lifecycle.State.STARTED);s.onActivity(a->assertNotNull("Wi-Fi prompt after the scanner keeps Enigma unlocked",vault(a)));
+            s.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED);s.moveToState(androidx.lifecycle.Lifecycle.State.CREATED);
+            s.onActivity(a->assertNull("locked after leaving once back from the Wi-Fi prompt",vault(a)));
         }
     }
+    private static void handoff(MainActivity a,String method){try{java.lang.reflect.Method h=MainActivity.class.getDeclaredMethod(method);h.setAccessible(true);h.invoke(a);}catch(Exception e){throw new AssertionError(e);}}
     private static Object field(MainActivity a,String name)throws Exception{java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);return f.get(a);}
     private static void setField(MainActivity a,String name,Object value)throws Exception{java.lang.reflect.Field f=MainActivity.class.getDeclaredField(name);f.setAccessible(true);f.set(a,value);}
 

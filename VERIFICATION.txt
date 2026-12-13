@@ -1,3 +1,25 @@
+Enigma 2.5.2 (versionCode 25): nearby joining regression fix - 13 December 2026
+
+Owner report: on 2.5.1, nearby joining by QR failed on the S23+, a Sony Xperia and the S26 with a
+Pixel 11 Pro owner, and NFC no longer appeared. Cause, from the code: the joining phone returns from
+the QR scanner and, inside the scanner's result, starts a new 90-second allowance for Android's Wi-Fi
+prompt. 2.5.1's onResume then ended every allowance, so the prompt paused Enigma without one, Enigma
+locked and the nearby screen (with its NFC option) closed. Fixed: Enigma records which allowance it
+was paused under and ends only that one on return. Join menus, NFC service and nearby protocol code
+are unchanged since 2.4.0 (checked against git history). Enigma.apk rebuilt (debug-signed, 2.5.2,
+6,633,959 bytes, SHA-256 bcbd02b171ca4e7164bf257a8927b39f817652c8c5ee7870cf674c379a276ddb).
+
+Executed on this PC: 101 app JVM tests pass; lint 0 errors, 35 warnings. On the disposable emulator
+EnigmaShots (Android 15), fresh install: ScreenshotTest passes, including the new check (scanner
+returns, Wi-Fi prompt allowance starts, Enigma resumes, the prompt pauses it: still unlocked; leaving
+afterwards locks). The same check run against the 2.5.1 code failed ("Wi-Fi prompt after the scanner
+keeps Enigma unlocked"). The default instrumentation run passes (8 tests).
+Not run: nearby joining between two real phones (needs two devices and a hotspot). The S26 failure
+reported on 2.5.0, before this regression, is not explained and still needs its exact message.
+Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.5.1 (versionCode 24): locking and live-chat fixes - 12 December 2026
 
 Owner report from a test with a Galaxy S26 and a Galaxy S23+: (1) the S26's Enigma didn't lock when
