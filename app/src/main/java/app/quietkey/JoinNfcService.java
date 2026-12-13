@@ -19,6 +19,8 @@ public final class JoinNfcService extends HostApduService {
     private static final byte[] OK={(byte)0x90,0x00},NOT_FOUND={(byte)0x6A,(byte)0x82},BAD={(byte)0x6D,0x00};
     private static final int CHUNK=240;
     private static volatile byte[] payload;
+    /** Owner screen: told when the other phone selects Enigma's code, so the owner can see the tap arrived. */
+    static volatile Runnable touched;
 
     static void serve(String code){payload=code.getBytes(StandardCharsets.US_ASCII);}
     static void clear(){byte[] p=payload;payload=null;if(p!=null)Arrays.fill(p,(byte)0);}
@@ -28,6 +30,7 @@ public final class JoinNfcService extends HostApduService {
         if(apdu==null||apdu.length<4)return BAD;
         if(apdu[1]==(byte)0xA4){
             if(p==null||apdu.length<5+AID.length||!Arrays.equals(Arrays.copyOfRange(apdu,5,5+AID.length),AID))return NOT_FOUND;
+            Runnable r=touched;if(r!=null)r.run();
             return new byte[]{(byte)(p.length>>8),(byte)p.length,OK[0],OK[1]};
         }
         if(apdu[1]==(byte)0xB0){

@@ -4,7 +4,7 @@ Enigma is an Android app that gives you and the people you trust **your own encr
 
 You write the message in Enigma, and it becomes a small encrypted `.enigma` file (or a block of encrypted text) that only the people you chose can open. Send it however you like. On their phone they tap the file, choose Enigma, and read it there.
 
-**Version 2.5.3: joining by NFC tap works again.** [Download](#download) · [Release notes](RELEASE_NOTES.md) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) · [How the security works](#how-the-security-works)
+**Version 2.5.4: NFC tap joining shows what is happening.** [Download](#download) · [Release notes](RELEASE_NOTES.md) · **[User guide](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/user-guide.html)** ([source](docs/user-guide.html)) · **[Security overview](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/security.html)** (illustrated) · [Relay design](https://htmlpreview.github.io/?https://github.com/Tersy89/QuietKey/blob/main/docs/relay.html) · [How the security works](#how-the-security-works)
 
 - **Your keys, made on your phone.** Each phone makes its own keys, mixing the system's secure randomness with live camera and motion-sensor input. No account, no server, no phone number.
 - **Two families of cryptography at once.** Every key agreement is X25519 **plus** ML-KEM-768 (post-quantum), and every signature is Ed25519 **plus** ML-DSA-65. An attacker would have to break both families.
@@ -31,7 +31,7 @@ You write the message in Enigma, and it becomes a small encrypted `.enigma` file
 
 ## Download
 
-**[Download Enigma.apk (2.5.3) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
+**[Download Enigma.apk (2.5.4) from main](https://github.com/Tersy89/QuietKey/blob/main/Enigma.apk)**. Open the link and choose **Download raw**, then install the file on each phone (Android 8 or newer). Everyone in a group needs the same version.
 
 **Your own relay server (optional):** [download enigma-relay.jar](https://github.com/Tersy89/QuietKey/blob/main/enigma-relay.jar) (**Download raw**) and follow [Run your own relay](#run-your-own-relay) below.
 

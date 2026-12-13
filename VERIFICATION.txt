@@ -1,3 +1,21 @@
+Enigma 2.5.4 (versionCode 27): NFC tap feedback - 14 December 2026
+
+Owner report on 2.5.3: NFC is on on both phones and tapping still does nothing. Cause unknown. This
+version shows how far a tap gets: the recipient's reader mode now plays Android's tag sound and the
+screen says it found the owner's phone; JoinNfcService tells the owner's screen when its code is
+selected. Both screens show the NFC state, kept current on resume and on NFC on/off broadcasts, with a
+Turn on NFC button (Android's NFC panel, under a 90-second handoff) when it is off. Enigma.apk rebuilt
+(debug-signed, 2.5.4, 6,638,197 bytes, SHA-256 aae28b69a0985ef6739a92ace4c6dc5fa88b596027b1fcbee54d5058d3e01a6a).
+
+Executed on this PC: 101 app JVM tests pass; lint 0 errors, 40 warnings (the new ones are
+untranslated-text warnings on the new lines). On the disposable emulator EnigmaShots (Android 15),
+fresh install: ScreenshotTest passes; the default instrumentation run passes (8 tests). The emulator
+has no NFC, so none of the NFC code runs there.
+Not run: an NFC tap between two real phones.
+Not an independent audit.
+
+----------------------------------------------------------------------------------------------
+
 Enigma 2.5.3 (versionCode 26): NFC tap joining - 14 December 2026
 
 Owner report: with 2.5.2, QR joining works, but holding the phones together does nothing. No NFC code

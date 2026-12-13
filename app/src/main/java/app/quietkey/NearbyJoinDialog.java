@@ -37,7 +37,7 @@ final class NearbyJoinDialog extends Dialog implements AutoCloseable {
     private final Handler ui=new Handler(Looper.getMainLooper());private final ExecutorService io=Executors.newSingleThreadExecutor();
     private final long deadline=System.nanoTime()+TimeUnit.MILLISECONDS.toNanos(JoinProtocol.WINDOW);
     private volatile boolean closed,committed,ended,requestSeen,started;private volatile Closeable channel;private volatile ServerSocket server;
-    private WifiManager.LocalOnlyHotspotReservation reservation;private ConnectivityManager.NetworkCallback networkCallback;private boolean readerOn,pollingQuiet,preferred;
+    private WifiManager.LocalOnlyHotspotReservation reservation;private ConnectivityManager.NetworkCallback networkCallback;private boolean readerOn,pollingQuiet,preferred;private TextView nfcLine;private Button nfcButton;private BroadcastReceiver nfcState;
     private volatile JoinBootstrap bootstrap;private TextView status;private LinearLayout content;
     NearbyJoinDialog(Activity activity,boolean owner,boolean sameWifi,String request,Callbacks callbacks){
         super(activity,R.style.AppTheme);this.activity=activity;this.owner=owner;this.sameWifi=sameWifi;this.request=request;this.callbacks=callbacks;
@@ -113,8 +113,7 @@ final class NearbyJoinDialog extends Dialog implements AutoCloseable {
         status.setText("On their phone: Groups → Join group → Nearby: scan or tap. Then they tap Scan QR code and point it here"+(nfc()!=null?", or hold their phone against the back of this one.":"."));
         try{Bitmap qr=qrBitmap(code,Math.min(getContext().getResources().getDisplayMetrics().widthPixels-dp(40),dp(340)));ImageView image=new ImageView(getContext());image.setImageBitmap(qr);image.setAdjustViewBounds(true);content.addView(image,new LinearLayout.LayoutParams(-1,-2));}
         catch(Exception e){status.setText("Could not draw the joining code. Use NFC or Manual transfer.");}
-        NfcAdapter adapter=nfc();
-        if(adapter!=null){JoinNfcService.serve(code);preferService();quietPolling();content.addView(text(adapter.isEnabled()?"NFC: ready to tap":"NFC is off on this phone. Turn it on in Android settings to let them join by tapping.",14));}
+        if(nfc()!=null){JoinNfcService.serve(code);JoinNfcService.touched=()->ui.post(()->{if(nfcLine!=null&&!closed&&!ended)nfcLine.setText("NFC: the other phone touched this one and is reading the code. Keep holding until it shows the check code.");});preferService();quietPolling();addNfcLine();}
         content.addView(text(sameWifi?"Both phones must stay on the same Wi-Fi network.":"This phone briefly runs a private hotspot with no Internet. It may leave its normal Wi-Fi until joining ends.",14));
         content.addView(text("The code works once and expires in five minutes. Only show it to the person joining.",14));
     }
@@ -123,9 +122,35 @@ final class NearbyJoinDialog extends Dialog implements AutoCloseable {
     private void recipientChoices(){
         status.setText("Tap Scan QR code and point this phone at the owner's screen"+(nfc()!=null?", or hold it against the back of the owner's phone.":"."));
         content.addView(button("Scan QR code",callbacks::scanQr));
-        NfcAdapter adapter=nfc();
-        if(adapter!=null&&adapter.isEnabled()){startReader();content.addView(text("NFC: hold the phones back to back until the check code appears.",14));}
-        else if(adapter!=null)content.addView(text("Turn on NFC in Android settings to join by tapping.",14));
+        if(nfc()!=null){startReader();addNfcLine();}
+    }
+    /** The NFC line on both screens: Android never lets an app switch NFC on, so when it is off this offers its settings page. */
+    private void addNfcLine(){
+        nfcLine=text("",14);content.addView(nfcLine);
+        nfcButton=button("Turn on NFC",this::openNfcSettings);content.addView(nfcButton);watchNfc();refreshNfc();
+    }
+    /** NFC switched on or off from the quick settings shade, which does not pause Enigma. */
+    private void watchNfc(){
+        if(nfcState!=null)return;
+        nfcState=new BroadcastReceiver(){@Override public void onReceive(Context c,Intent i){
+            if(closed||ended)return;
+            if(owner){if(bootstrap!=null&&!requestSeen){preferService();pollingQuiet=false;quietPolling();}}else if(!started){readerOn=false;startReader();}
+            refreshNfc();}};
+        try{IntentFilter f=new IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED);if(Build.VERSION.SDK_INT>=33)getContext().registerReceiver(nfcState,f,Context.RECEIVER_NOT_EXPORTED);else getContext().registerReceiver(nfcState,f);}catch(Exception e){nfcState=null;}
+    }
+    private void unwatchNfc(){BroadcastReceiver r=nfcState;nfcState=null;if(r!=null)try{getContext().unregisterReceiver(r);}catch(Exception ignored){}}
+    private void refreshNfc(){
+        if(nfcLine==null||closed||ended)return;NfcAdapter adapter=nfc();boolean on=adapter!=null&&adapter.isEnabled();
+        if(owner&&on&&!getContext().getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_NFC_HOST_CARD_EMULATION)){nfcLine.setText("This phone cannot answer NFC taps. They can scan the QR code instead.");nfcButton.setVisibility(View.GONE);return;}
+        if(!on){nfcLine.setText("NFC is off on this phone. Turn it on to join by tapping (Android only lets you switch it on yourself), or use the QR code.");nfcButton.setVisibility(View.VISIBLE);return;}
+        nfcButton.setVisibility(View.GONE);
+        if(owner)nfcLine.setText("NFC: ready. They hold their phone flat against the back of this one, screens on, and move it slowly until it beeps.");
+        else nfcLine.setText(readerOn?"NFC: ready. Hold this phone flat against the back of the owner's phone and move it slowly around the middle and the camera until it beeps.":"NFC: starting… If nothing happens, close this screen and choose Nearby: scan or tap again.");
+    }
+    private void openNfcSettings(){
+        Intent settings=new Intent(Build.VERSION.SDK_INT>=29?android.provider.Settings.Panel.ACTION_NFC:android.provider.Settings.ACTION_NFC_SETTINGS);
+        callbacks.handoff(true);
+        try{activity.startActivity(settings);}catch(Exception e){try{activity.startActivity(new Intent(android.provider.Settings.ACTION_WIRELESS_SETTINGS));}catch(Exception again){callbacks.handoff(false);status("Open Android settings and turn on NFC.");}}
     }
     /**
      * Reader mode stops this phone treating the owner's phone as an "Empty tag" (Android's own tag
@@ -134,7 +159,7 @@ final class NearbyJoinDialog extends Dialog implements AutoCloseable {
      */
     private void startReader(){
         NfcAdapter adapter=nfc();if(owner||started||closed||ended||adapter==null||!adapter.isEnabled())return;
-        try{adapter.enableReaderMode(activity,this::tapped,NfcAdapter.FLAG_READER_NFC_A|NfcAdapter.FLAG_READER_NFC_B|NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK|NfcAdapter.FLAG_READER_NO_PLATFORM_SOUNDS,null);readerOn=true;}catch(Exception ignored){}
+        try{adapter.enableReaderMode(activity,this::tapped,NfcAdapter.FLAG_READER_NFC_A|NfcAdapter.FLAG_READER_NFC_B|NfcAdapter.FLAG_READER_SKIP_NDEF_CHECK,null);readerOn=true;}catch(Exception ignored){}
     }
     /** Owner on Android 15+: keep card emulation but stop polling, so the recipient's phone never opens Android's tag screen here. */
     private void quietPolling(){
@@ -163,8 +188,10 @@ final class NearbyJoinDialog extends Dialog implements AutoCloseable {
         if(closed||ended)return;
         if(owner){if(bootstrap!=null&&!requestSeen&&nfc()!=null){preferService();pollingQuiet=false;quietPolling();}}
         else if(readerOn||!started){readerOn=false;startReader();}
+        refreshNfc();
     }
     private void tapped(Tag tag){
+        status("Found the owner's phone over NFC. Reading the joining code… keep holding.");
         try{String code=JoinNfcService.read(IsoDep.get(tag));ui.post(()->bootstrap(code));}
         catch(Exception e){status("NFC read failed"+(e.getMessage()==null?"":": "+e.getMessage())+". Keep both screens on and hold the phones still, back to back, or tap Scan QR code.");}
     }
@@ -241,13 +268,13 @@ final class NearbyJoinDialog extends Dialog implements AutoCloseable {
     private void complete(){ui.post(()->{if(closed||ended)return;stopTransport();content.removeAllViews();content.addView(status);status.setText("Joined successfully. Group details and all member public keys are ready.");content.addView(button("Done",()->{dismiss();callbacks.finished();}));});}
     void failure(String message){ui.post(()->{if(closed||ended)return;stopTransport();content.removeAllViews();content.addView(status);status.setText(message);content.addView(button("Back",()->{dismiss();callbacks.finished();}));});}
     private void stopTransport(){
-        ended=true;JoinNfcService.clear();stopReader();unpreferService();restorePolling();closeConnections();
+        ended=true;unwatchNfc();JoinNfcService.clear();JoinNfcService.touched=null;stopReader();unpreferService();restorePolling();closeConnections();
         if(reservation!=null){try{reservation.close();}catch(Exception ignored){}reservation=null;}
         if(networkCallback!=null){try{((ConnectivityManager)getContext().getSystemService(Context.CONNECTIVITY_SERVICE)).unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}networkCallback=null;}
         JoinBootstrap b=bootstrap;bootstrap=null;if(b!=null)b.clear();io.shutdownNow();callbacks.transportStopped();
     }
     private void closeConnections(){Closeable c=channel;channel=null;if(c!=null)try{c.close();}catch(IOException ignored){}ServerSocket s=server;server=null;if(s!=null)try{s.close();}catch(IOException ignored){}}
-    @Override public void close(){if(closed)return;closed=true;ui.removeCallbacksAndMessages(null);if(!ended)stopTransport();else{JoinNfcService.clear();stopReader();unpreferService();restorePolling();}}
+    @Override public void close(){if(closed)return;closed=true;ui.removeCallbacksAndMessages(null);if(!ended)stopTransport();else{unwatchNfc();JoinNfcService.clear();JoinNfcService.touched=null;stopReader();unpreferService();restorePolling();}}
     boolean closed(){return closed||ended;}
     boolean recipient(){return !owner;}
     private LinearLayout column(){LinearLayout v=new LinearLayout(getContext());v.setOrientation(LinearLayout.VERTICAL);return v;}

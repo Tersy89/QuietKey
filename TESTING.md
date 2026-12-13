@@ -37,6 +37,11 @@ Use disposable development data. To retain an installation, install over it and 
 
 `PinLockTest` (instrumentation, opt-in `enigmaUiTest=true`, disposable emulator only) checks wrong-PIN counting, the wipe after the fifth wrong PIN and the panic-PIN wipe. Wiping deletes every Keystore key of the app; never run it on a phone.
 
+## 2.5.4 - NFC tap feedback
+
+1. With NFC off on either phone, its nearby screen says NFC is off and shows Turn on NFC; the button opens Android's NFC switch, and the line changes to ready once it is on (also when switched from the quick settings shade). Enigma is still unlocked on return.
+2. NFC on both: hold the phones back to back. Record which of these happen: the joiner beeps; the joiner says "Found the owner's phone"; the owner says "the other phone touched this one"; the joiner shows the check code.
+
 ## 2.5.3 - NFC tap joining
 
 1. Both phones: NFC on (Android settings → Connected devices / Connections → NFC). Owner: Invite new recipient → Nearby: scan or tap. The screen shows "NFC: ready to tap". With NFC off it says NFC is off instead.
